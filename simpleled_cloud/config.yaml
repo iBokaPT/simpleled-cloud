@@ -1,0 +1,17 @@
+name: simpleLED Cloud
+version: "0.3.0"
+slug: simpleled_cloud
+description: Подключение по коду · Pair with a code · Ligar com código
+arch:
+  - aarch64
+  - amd64
+startup: services
+boot: auto
+init: false
+ingress: true
+ingress_port: 8099
+watchdog: "http://[HOST]:[PORT:8099]/health"
+options:
+  allow_remote_access: false
+schema:
+  allow_remote_access: bool

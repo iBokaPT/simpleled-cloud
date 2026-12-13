@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>simpleLED Cloud</title>
+<style>
+:root{color-scheme:light dark;--bg:#f4f4f1;--panel:white;--line:#deded9;--ink:#20201e;--muted:#65655e}
+@media(prefers-color-scheme:dark){:root{--bg:#141414;--panel:#1f1f1f;--line:#343431;--ink:#f3f3ef;--muted:#bcbcb3}}
+body{margin:0;padding:clamp(12px,5vw,54px);font:16px/1.5 system-ui;color:var(--ink);background:var(--bg)}
+main{max-width:480px;margin:auto;padding:clamp(16px,5vw,36px);background:var(--panel);border:1px solid var(--line);border-radius:20px}
+header{display:flex;align-items:center;gap:12px}small{margin-left:auto}h1{font-size:21px;margin:0}h2{font-size:22px;overflow-wrap:anywhere}
+p,small{color:var(--muted)}input,button{box-sizing:border-box;padding:14px;width:100%;margin-top:10px;font:inherit;border:1px solid var(--line);border-radius:10px}
+input{font:600 19px monospace;text-align:center;letter-spacing:1px;background:var(--bg);color:var(--ink)}
+button{cursor:pointer;background:#fc0;color:#171715;font-weight:650}button:disabled{opacity:.6}
+#state{border-top:1px solid var(--line);padding-top:20px;font-weight:600}#state::before{content:"";display:inline-block;width:10px;height:10px;border-radius:100%;background:#ffbf26;margin-right:10px}#state[data-online=true]::before{background:#45bf87}
+</style></head>
+<body><main><header><img src="icon.png" width="48" height="48" alt=""><h1>simpleLED Cloud</h1><small id="version"></small></header>
+<h2 id="name"></h2><div id="state" role="status">…</div>
+<form hidden autocomplete="off"><p id="help"></p><label><span id="label"></span><input type="password" maxlength="32" required spellcheck="false" autocomplete="off" placeholder="XXXX-XXXX-XXXX"></label><button></button></form>
+<p id="seen"></p><p id="access"></p></main>
+<script>
+const $=s=>document.querySelector(s);
+const messages={
+ ru:['Ожидает подключения','Проверяем связь…','На связи','Повторяем подключение…','Проверьте код или получите новый','В кабинете выберите сервер и нажмите «Получить код».','Код подключения','Подключить','Последний отклик','Удалённый доступ выключен','Ожидаем разрешение из кабинета','Соединение запускается','Нет связи с приложением'],
+ en:['Ready to pair','Checking connection…','Connected','Retrying…','Check your code or request a new one','Select the server in your dashboard and choose Get code.','Pairing code','Connect','Last response','Remote access off','Waiting for dashboard approval','Connection starting','App unreachable'],
+ pt:['Pronto para ligar','A verificar…','Ligado','A tentar novamente…','Verifique o código ou peça outro','Selecione o servidor na sua conta e clique em Obter código.','Código de ligação','Ligar','Última resposta','Acesso remoto desativado','A aguardar autorização na conta','A iniciar ligação','Aplicação indisponível']};
+const lang=navigator.language.slice(0,2), m=messages[lang]||messages.en;
+document.documentElement.lang=messages[lang]?lang:'en';
+$('#help').textContent=m[5];$('#label').textContent=m[6];$('button').textContent=m[7];
+const api=(path,options={})=>fetch(path,{cache:'no-store',signal:AbortSignal.timeout(6000),...options});
+let timer,epoch=0;
+function error(){ $('#state').textContent=m[12];$('#state').dataset.online='false'; }
+async function refresh(){
+ const id=++epoch;
+ try{
+  const res=await api('status');if(!res.ok)throw Error();
+  const data=await res.json();if(id!==epoch)return;
+  $('#version').textContent=data.version;$('#name').textContent=data.name;
+  $('#state').textContent=m[['waiting','checking','paired','retry','denied'].indexOf(data.state)]||m[12];
+  $('#state').dataset.online=data.state==='paired';
+  $('form').hidden=!['waiting','denied'].includes(data.state);
+  if($('form').hidden)$('input').value='';
+  $('#seen').textContent=data.seen?m[8]+' · '+new Date(data.seen).toLocaleString():'';
+  $('#access').textContent=data.state==='paired'?m[data.running?11:data.allowed?10:9]:'';
+ }catch{if(id===epoch)error()}
+ finally{if(id===epoch)timer=setTimeout(refresh,4000)}
+}
+$('form').onsubmit=async event=>{
+ event.preventDefault();clearTimeout(timer);epoch++;
+ const input=$('input'),body=input.value.trim();input.value='';$('button').disabled=true;
+ try{
+  const res=await api('pair',{method:'POST',headers:{'X-Cloud-Action':'pair'},body});
+  if(res.ok)await refresh();
+  else{$('#state').textContent=m[4];timer=setTimeout(refresh,6000)}
+ }catch{error();timer=setTimeout(refresh,4000)}
+ finally{$('button').disabled=false}
+};
+refresh();
+</script></body></html>
