@@ -8,10 +8,11 @@ import os
 from pathlib import Path
 import re
 import socket
-import sys
+import secrets
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from tempfile import TemporaryDirectory
 import time
 
-DATA = Path('/data')
 PREVIEW_SECONDS = 600
 APP_NET = IPv4Network('172.30.33.0/24')
 HTTP_FIELDS = set('server_host server_port ssl_certificate ssl_peer_certificate '
@@ -46,7 +47,7 @@ def agent_address(token):
         reply = client.getresponse()
         generation = reply.read(33)
         if reply.status != 200 or not re.fullmatch(rb'[a-f0-9]{32}', generation):
-            raise Stop('Откройте simpleLED Cloud и нажмите «Настроить удалённый доступ». Затем повторите проверку.')
+            raise Stop('В simpleLED Cloud откройте настройку при ошибке 400 и начните проверку. Вернитесь сюда и нажмите «Проверить снова».')
     return address, generation.decode('ascii')
 
 
@@ -100,6 +101,19 @@ def verify_preview(directory, digest):
     raise Stop('Нет актуальной проверки адреса и настроек. Выключите разрешение и повторите проверку.')
 
 
+def verify_log(records, address):
+    # Core groups distinct messages under a single timestamp. Reject ambiguity.
+    candidates = [row for row in records
+                  if row.get('name') == 'homeassistant.components.http.forwarded'
+                  and any('untrusted proxy' in line for line in row['message'])]
+    latest = max(candidates, key=lambda row: row['timestamp'], default=None)
+    if not latest or not 0 <= time.time() - latest['timestamp'] < PREVIEW_SECONDS:
+        raise Stop('Откройте ссылку из карточки объекта. Если вход работает, настройка не нужна. '
+                   'При ошибке 400 вернитесь сюда и нажмите «Проверить снова».')
+    if latest['message'] != [f'Received X-Forwarded-For header from an untrusted proxy {address}']:
+        raise Stop('Не удалось однозначно подтвердить адрес приложения. Изменения заблокированы.')
+
+
 def configure(ws, token, apply, directory):
     hello = json.loads(ws.recv())
     if hello.get('type') != 'auth_required' or not re.fullmatch(r'2026\.12\.\d+', hello.get('ha_version', '')):
@@ -112,56 +126,115 @@ def configure(ws, token, apply, directory):
     config = plan(snapshot, address)
     if config is None:
         return 'Адрес уже разрешён. Перезапуск не требуется.'
+    verify_log(request(ws, 2, 'system_log/list'), address)
     digest = fingerprint(hello['ha_version'], address, [generation, snapshot])
     if not apply:
         with (directory / 'preview.json').open('x') as stream:
             json.dump(dict(digest=digest, checked=time.time()), stream)
-        return (f'Проверка завершена без изменений. Сверьте {address}/32 с адресом прокси в журнале HA. '
-                'При совпадении разрешите перезапуск и запустите помощник до конца отсчёта в основном приложении.')
+        return (f'Home Assistant отклонил запрос от simpleLED Cloud. Адрес совпадает. '
+                f'Добавим {address}/32 в доверенные прокси и разрешим передачу адреса клиента. '
+                'Прежние правила сохранятся.')
     verify_preview(directory, digest)
-    if agent_address(token) != (address, generation) or request(ws, 2, 'http/config') != snapshot:
+    if agent_address(token) != (address, generation) or request(ws, 3, 'http/config') != snapshot:
         raise Stop('Адрес или настройки изменились. Повторите проверку.')
     verify_preview(directory, digest)
     (directory / 'preview.json').unlink()
     print('Проверьте запасной вход и новую ссылку после перезапуска. Подтвердите изменения в HA '
           'в течение пяти минут только при успехе. Иначе дождитесь отката.', flush=True)
-    result = request(ws, 3, 'http/config/configure', config=config)
+    result = request(ws, 4, 'http/config/configure', config=config)
     if result.get('restart') is not True:
         raise Stop('Перезапуск не подтверждён. Проверьте настройки сети.')
     return 'После перезапуска проверьте оба входа и подтвердите настройки в HA в течение пяти минут.'
 
 
-def consume(directory):
-    marker = directory / 'consumed'
-    options = json.loads((directory / 'options.json').read_text())
-    if options['apply_and_restart'] is False:
-        (directory / 'preview.json').unlink(missing_ok=True)
-        marker.unlink(missing_ok=True)
-        return False
-    if options['apply_and_restart'] is not True:
-        raise Stop('Проверьте параметры помощника.')
-    try:
-        marker.touch(exist_ok=False)
-    except FileExistsError:
-        raise Stop('Разрешение использовано. Отключите его и запустите проверку заново.') from None
-    return True
+def run_check(directory, apply):
+    from websocket import create_connection
+
+    with closing(create_connection('ws://supervisor/core/websocket', timeout=8,
+                                   http_no_proxy=['supervisor'], redirect_limit=0)) as ws:
+        return configure(ws, os.environ['SUPERVISOR_TOKEN'], apply, directory)
+
+
+class Wizard:
+    def __init__(self, directory):
+        self.directory = directory
+        self.deadline = time.monotonic() + 600
+        self.nonce = None
+        self.finished = False
+
+    def action(self, path, key):
+        if self.finished or time.monotonic() >= self.deadline:
+            return dict(done=True, message='Сеанс завершён. Откройте настройку заново.')
+        if path == '/cancel' and key == 'cancel':
+            self.finished = True
+            return dict(done=True, message='Настройка отменена. Изменений нет.')
+        apply = path == '/apply'
+        if apply and self.nonce and key == self.nonce:
+            self.finished = True
+        elif path != '/preview' or key != 'preview':
+            return dict(message='Обновите проверку перед подтверждением.')
+        self.nonce = None
+        receipt = self.directory / 'preview.json'
+        try:
+            if not apply:
+                receipt.unlink(missing_ok=True)
+            message = run_check(self.directory, apply)
+            if not apply and receipt.exists():
+                self.nonce = secrets.token_hex(24)
+            else:
+                self.finished = True
+        except Stop as exc:
+            message = str(exc)
+        except Exception:
+            message = ('Связь прервалась. Проверьте оба входа и состояние сети HA до повторной попытки.'
+                       if apply else 'Проверка недоступна. Убедитесь, что оба приложения работают.')
+        return dict(done=self.finished, message=message, nonce=self.nonce)
+
+
+class Panel(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(4)
+
+    def serve(self):
+        if self.client_address[0] != '172.30.32.2':
+            return self.send_error(403)
+        if self.command == 'GET' and self.path == '/':
+            body = Path(__file__).with_name('wizard.html').read_bytes()
+            mime = 'text/html'
+        elif self.command == 'POST' and self.headers.get('X-Setup'):
+            result = self.server.wizard.action(self.path, self.headers['X-Setup'])
+            body = json.dumps(result).encode()
+            mime = 'application/json'
+        else:
+            return self.send_error(404)
+        self.send_response(200)
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('Content-Type', mime + '; charset=utf-8')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    do_GET = do_POST = serve
+
+
+class IngressServer(HTTPServer):
+    def verify_request(self, request, client_address):
+        return client_address[0] == '172.30.32.2'
 
 
 def main():
-    from websocket import create_connection
-
     os.umask(0o077)
-    apply = consume(DATA)
-    token = os.environ['SUPERVISOR_TOKEN']
-    with closing(create_connection('ws://supervisor/core/websocket', timeout=8,
-                                   http_no_proxy=['supervisor'], redirect_limit=0)) as ws:
-        print(configure(ws, token, apply, DATA), flush=True)
+    with TemporaryDirectory() as folder, IngressServer(('0.0.0.0', 8099), Panel) as server:
+        server.timeout = 1
+        server.wizard = wizard = Wizard(Path(folder))
+        print('Откройте веб-интерфейс помощника для проверки. Изменения требуют подтверждения.')
+        while not wizard.finished and time.monotonic() < wizard.deadline:
+            server.handle_request()
 
 
 if __name__ == '__main__':
-    try:
-        main()
-    except Stop as exc:
-        sys.exit(str(exc))
-    except Exception:
-        sys.exit('Связь прервана или формат данных неизвестен. Проверьте настройки сети HA перед повтором.')
+    main()

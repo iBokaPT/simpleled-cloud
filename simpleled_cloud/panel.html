@@ -21,13 +21,13 @@ button{cursor:pointer;background:#fc0;color:#171715;font-weight:650}button:disab
 <form hidden autocomplete="off"><p id="help"></p><label><span id="label"></span><input type="password" maxlength="32" required spellcheck="false" autocomplete="off" placeholder="XXXX-XXXX-XXXX"></label><button></button></form>
 <p id="seen"></p><p id="access"></p>
 <section hidden id="setup">
+<div hidden id="prepare"><p id="install"></p>
+<p><a href="/config/apps/available" target="_blank" rel="noopener noreferrer" id="store"></a></p></div>
 <button id="setup-start" type="button"></button>
-<div hidden id="setup-steps"><p id="setup-clock"></p>
-<ol><li><a href="/config/apps/available" target="_blank" rel="noopener noreferrer" id="store"></a> <span id="install"></span></li>
-<li id="inspect"></li><li id="apply"></li><li id="verify"></li></ol>
+<div hidden id="setup-steps"><p id="inspect"></p><p id="setup-clock"></p>
 <button type="button" id="setup-cancel"></button></div>
 <p role="status" id="setup-note"></p></section>
-<details hidden><summary></summary><p id="proxy-help"></p></details></main>
+</main>
 <script>
 const $=s=>document.querySelector(s);
 const messages={
@@ -39,34 +39,23 @@ document.documentElement.lang=messages[lang]?lang:'en';
 $('#help').textContent=m[5];$('#label').textContent=m[6];$('button').textContent=m[7];
 const api=(path,options={})=>fetch(path,{cache:'no-store',signal:AbortSignal.timeout(6000),...options});
 let timer,epoch=0;
-const diagnostics={
- ru:['Ссылка вернула ошибку 400?', 'Сравните строку «simpleLED Cloud | IPv4» в журнале приложения с последней ошибкой «untrusted proxy» в журнале Home Assistant Core. Если адреса отличаются, не меняйте настройки.'],
- en:['Link returned error 400?', 'Compare “simpleLED Cloud | IPv4” in the app log with the latest “untrusted proxy” error in Home Assistant Core. If the addresses differ, leave settings unchanged.'],
- pt:['Erro 400 ao abrir a ligação?', 'Compare “simpleLED Cloud | IPv4” no registo da aplicação com o último erro “untrusted proxy” do Home Assistant Core. Se os endereços forem diferentes, não altere as definições.']
-};
-const [heading,hint]=diagnostics[lang]||diagnostics.en;
-$('summary').textContent=heading;$('#proxy-help').textContent=hint;
 const guide={
- ru:['Настроить удалённый доступ','Время на настройку','Открыть магазин HA','Установите «simpleLED Cloud — настройка прокси» из того же репозитория. При запуске помощник получает права администратора HA.',
- 'Запустите помощник с выключенным разрешением. Прочитайте его журнал. Если доступ уже настроен, удалите помощник.',
- 'Если нужна настройка, проверьте запасной вход и резервную копию. С согласия владельца включите разрешение в конфигурации помощника, сохраните и запустите его ещё раз. HA перезапустится.',
- 'Проверьте оба входа. Подтвердите изменения в HA за 5 минут только при успехе. Иначе дождитесь отката. Удалите помощник.',
- 'Закрыть настройку','Проверьте связь и разрешения, затем повторите попытку.','Первый шаг только открывает настройку на 10 минут.'],
- en:['Set up remote access','Time remaining','Open HA store','Install “simpleLED Cloud — настройка прокси” from the same repository. The helper has HA admin rights while running.',
- 'Start the helper with permission off. Read its log. If access is configured, remove the helper.',
- 'If required, check backup access and a recent backup. With owner consent, enable permission in helper settings, save and start it again. HA will restart.',
- 'Test both logins. Confirm in HA within 5 minutes only if both work. Otherwise wait for rollback. Remove the helper.',
- 'Close setup','Check connectivity and permissions, then retry.','This opens a 10-minute setup window only.'],
- pt:['Configurar acesso remoto','Tempo restante','Abrir loja HA','Instale “simpleLED Cloud — настройка прокси” do mesmo repositório. O assistente tem direitos de administrador enquanto está em execução.',
- 'Inicie o assistente com a permissão desligada. Leia o registo. Se o acesso já estiver configurado, remova o assistente.',
- 'Se necessário, verifique o acesso alternativo e a cópia de segurança. Com autorização do proprietário, ative a permissão, guarde e inicie o assistente novamente. O HA vai reiniciar.',
- 'Teste os dois acessos. Confirme no HA em 5 minutos apenas se ambos funcionarem. Caso contrário, aguarde a reversão. Remova o assistente.',
- 'Fechar configuração','Verifique a ligação e as permissões e tente novamente.','Este passo apenas abre a configuração durante 10 minutos.']
+ ru:['Ссылка вернула ошибку 400?', 'Установите «simpleLED Cloud — настройка прокси» версии 0.5.0. При запуске он временно получит права администратора HA. Вернитесь сюда после установки.',
+ 'Открыть магазин HA','Помощник установлен · Начать проверку','Запустите помощник и откройте его веб-интерфейс. Там появится результат. Перезапуск возможен только после вашего подтверждения.',
+ 'Осталось','Отменить','Проверьте соединение и повторите попытку.'],
+ en:['Link returned error 400?', 'Install “simpleLED Cloud — настройка прокси” 0.5.0. It has HA admin rights while running. Return here after installation.',
+ 'Open HA store','Helper installed · Start check','Start the helper and open its web UI for the result. Restart requires confirmation.',
+ 'Time left','Cancel','Check your connection and try again.'],
+ pt:['Erro 400 ao abrir a ligação?', 'Instale “simpleLED Cloud — настройка прокси” 0.5.0. O assistente tem direitos de administrador enquanto está em execução. Volte aqui após instalar.',
+ 'Abrir loja HA','Já instalei · Iniciar verificação','Inicie o assistente e abra a interface web para ver o resultado. O reinício exige confirmação.',
+ 'Tempo restante','Cancelar','Verifique a ligação e tente novamente.']
 };
 const g=guide[lang]||guide.en;
-['setup-start','store','install','inspect','apply','verify','setup-cancel'].forEach((key,i)=>{
- $('#'+key).textContent=g[i?i+1:0];
-});
+let preparing=false;
+$('#install').textContent=g[1];
+$('#store').textContent=g[2];
+$('#inspect').textContent=g[4];
+$('#setup-cancel').textContent=g[6];
 let setupFailed=false;
 async function setup(action){
  const button=$('#setup-'+action);
@@ -77,9 +66,17 @@ async function setup(action){
  }catch{setupFailed=true}
  finally{button.disabled=false;clearTimeout(timer);await refresh()}
 }
-$('#setup-start').onclick=()=>setup('start');
+function prepare(){
+ $('#prepare').hidden=!preparing;
+ $('#setup-start').textContent=g[preparing?3:0];
+}
+$('#setup-start').onclick=()=>{
+ if(preparing)return setup('start');
+ preparing=true;
+ prepare();
+};
 $('#setup-cancel').onclick=()=>setup('cancel');
-function error(){ $('#setup').hidden=true; $('details').hidden=true; $('#state').textContent=m[12];$('#state').dataset.online='false'; }
+function error(){ $('#setup').hidden=true; $('#state').textContent=m[12];$('#state').dataset.online='false'; }
 async function refresh(){
  const id=++epoch;
  try{
@@ -95,9 +92,10 @@ async function refresh(){
   $('#setup').hidden=!(data.state==='paired'&&data.allowed&&data.running);
   $('#setup-steps').hidden=!left;
   $('#setup-start').hidden=!!left;
-  $('#setup-clock').textContent=g[1]+' · '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0');
-  $('#setup-note').textContent=setupFailed?g[8]:left?'':g[9];
-  $('details').hidden=!(data.state==='paired'&&data.allowed);
+  $('#setup-clock').textContent=g[5]+' · '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0');
+  $('#setup-note').textContent=setupFailed?g[7]:'';
+  if(left||$('#setup').hidden)preparing=false;
+  prepare();
   $('#access').textContent=data.state==='paired'?m[data.running?11:data.allowed?10:9]:'';
  }catch{if(id===epoch)error()}
  finally{if(id===epoch)timer=setTimeout(refresh,4000)}

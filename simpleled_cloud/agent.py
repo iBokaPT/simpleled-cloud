@@ -15,7 +15,7 @@ import signal
 import subprocess
 from urllib.parse import urlencode
 
-VERSION = '0.4.0'
+VERSION = '0.5.0'
 HOST = 'api.cloud.simpleled.pt'
 PATH = '/api/v1/agent/heartbeat'
 DATA = Path('/data')
@@ -165,7 +165,7 @@ class Runtime:
                          allowed=enabled, running=False)
 
     def setup(self, action=None):
-        # A local generation ID binds both helper runs. It grants no HA access.
+        # A local generation ID binds preview and confirmation. It grants no HA access.
         with self.lock:
             now = time.monotonic()
             if (action == 'cancel' or not self.enabled or self.info['state'] != 'paired'

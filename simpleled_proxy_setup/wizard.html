@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>simpleLED Cloud · Удалённый доступ</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:16px;background:#141414;color:#f6f5ee;font:16px/1.5 system-ui}
+main{max-width:530px;margin:5vh auto;padding:clamp(16px,5vw,32px);border:1px solid #383835;background:#202020;border-radius:20px}
+header{color:#ffcd26;font-weight:700}h1{font-size:24px;margin:24px 0 8px}p{color:#cccac2}label{display:block;margin:20px 0}
+input{accent-color:#ffcd26;width:18px;height:18px;vertical-align:middle}
+button{width:100%;background:#ffcd26;color:#151515;font:inherit;font-weight:650;border:0;border-radius:10px;padding:13px;margin-top:8px;cursor:pointer}
+button:disabled{opacity:.45;cursor:default}#cancel{background:transparent;color:inherit}small{display:block;color:#bbb;margin-top:16px}
+</style>
+<main><header>simpleLED Cloud</header>
+<section aria-live="polite"><h1 id="title">Проверяем подключение…</h1><p id="message">Настройки пока не меняются.</p></section>
+<div id="confirm" hidden>
+<p>Во время перезапуска оба входа временно отключатся. Затем проверьте прежний вход и ссылку simpleLED Cloud. Если оба работают, подтвердите изменения в настройках сети Home Assistant за 5 минут. Иначе дождитесь отката.</p>
+<label><input type="checkbox" id="ready" autocomplete="off"> У меня есть резервная копия, запасной вход и разрешение владельца.</label>
+<button id="apply" disabled>Применить и перезапустить Home Assistant</button></div>
+<button id="retry" hidden>Проверить снова</button><button id="cancel" hidden>Отменить</button>
+<small id="foot">У помощника временные права администратора. После настройки удалите его.</small></main>
+<script>
+const el=id=>document.getElementById(id);
+let busy=false, nonce;
+async function act(action){
+ if(busy || (action==='apply' && (!nonce || !el('ready').checked)))return;
+ busy=true;
+ const key=action==='apply'?nonce:action;
+ nonce=null;
+ for(const id of ['confirm','retry','cancel'])el(id).hidden=true;
+ el('ready').checked=false;
+ el('apply').disabled=true;
+ el('title').textContent=action==='apply'?'Отправляем запрос…':'Проверяем…';
+ el('message').textContent='';
+ try{
+  const response=await fetch(action,{method:'POST',headers:{'X-Setup':key},cache:'no-store',signal:AbortSignal.timeout(30000)});
+  if(!response.ok)throw Error();
+  const data=await response.json();
+  nonce=data.nonce;
+  el('title').textContent=nonce?'Адрес подтверждён':data.done?'Сеанс завершён':'Нужна проверка';
+  el('message').textContent=data.message;
+  el('confirm').hidden=!nonce;
+  el('retry').hidden=!!nonce||data.done;
+  el('cancel').hidden=!!data.done;
+  if(data.done)el('foot').textContent='После проверки удалите только помощник. Основное приложение оставьте установленным.';
+ }catch{
+  el('title').textContent='Связь с помощником прервана';
+  el('message').textContent=action==='apply'?'Не повторяйте запрос. Проверьте прежний вход и новую ссылку. Подтвердите изменения в настройках сети за 5 минут только при успехе обоих входов. Иначе дождитесь отката.':'Откройте настройку в simpleLED Cloud и заново запустите помощник.';
+ }finally{busy=false}
+}
+el('ready').onchange=()=>el('apply').disabled=!el('ready').checked;
+for(const action of ['apply','cancel','retry'])el(action).onclick=()=>act(action==='retry'?'preview':action);
+act('preview');
+</script></html>
