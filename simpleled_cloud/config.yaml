@@ -1,5 +1,5 @@
 name: simpleLED Cloud
-version: "0.6.0"
+version: "0.6.1"
 slug: simpleled_cloud
 description: Подключите Home Assistant к simpleLED Cloud по коду. Проверяйте связь и управляйте удалённым доступом.
 arch:

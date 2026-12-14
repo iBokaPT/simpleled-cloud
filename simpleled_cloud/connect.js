@@ -53,7 +53,7 @@ async function command(ws,id,type,fields={}){
  return reply.result;
 }
 const fields=new Set(('server_host server_port cors_allowed_origins use_x_forwarded_for trusted_proxies login_attempts_threshold '+
- 'ip_ban_enabled ssl_profile use_x_frame_options').split(' '));
+ 'ip_ban_enabled ssl_profile use_x_frame_options ssl_peer_certificate_remote').split(' '));
 function plan(snapshot,address){
  if(snapshot.active_config_type!=='stable'||snapshot.pending!==null||snapshot.revert_at!=null||
     !snapshot.stable||snapshot.stable.error||snapshot.stable.error_message)
@@ -63,7 +63,12 @@ function plan(snapshot,address){
  delete config.error;
  delete config.error_message;
  const proxies=config.trusted_proxies===undefined?[]:config.trusted_proxies;
- if(config.server_port!==8123||Object.keys(config).some(k=>!fields.has(k))||
+ if(config.server_port!==8123)throw new Stop('Автоматическая настройка поддерживает только порт 8123.');
+ if(Object.hasOwn(config,'ssl_peer_certificate_remote')&&config.ssl_peer_certificate_remote!==false)
+  throw new Stop('Проверьте настройки клиентских сертификатов в Home Assistant. Изменения не внесены.');
+ if(Object.keys(config).some(k=>!fields.has(k)))
+  throw new Stop('Обнаружены дополнительные параметры HTTP. Автоматическая настройка остановлена.');
+ if(
     !Array.isArray(proxies)||proxies.some(p=>typeof p!=='string')||
     (config.use_x_forwarded_for!==undefined&&typeof config.use_x_forwarded_for!=='boolean')||
     (proxies.length&&!config.use_x_forwarded_for))throw new Stop('Эта конфигурация требует отдельной проверки.');
