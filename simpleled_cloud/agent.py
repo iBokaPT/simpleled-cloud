@@ -1,6 +1,7 @@
 """Outbound registration, heartbeat and optional managed connection. Never follow redirects with credentials."""
 from http.client import HTTPException, HTTPSConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from ipaddress import IPv4Address, IPv4Network
 from datetime import datetime, timezone
 import logging
 import time
@@ -14,10 +15,11 @@ import signal
 import subprocess
 from urllib.parse import urlencode
 
-VERSION = '0.3.0'
+VERSION = '0.3.1'
 HOST = 'api.cloud.simpleled.pt'
 PATH = '/api/v1/agent/heartbeat'
 DATA = Path('/data')
+APP_NET = IPv4Network('172.30.33.0/24')
 
 
 def send(token, code='', receive=None, info=None):
@@ -156,8 +158,22 @@ class Runtime:
         self.wake = Event()
         self.updated = time.monotonic()
         self.code = ''
+        self.logged_address = None
         self.info = dict(version=VERSION, state='checking', name='', seen=None,
                          allowed=enabled, running=False)
+
+    def report_address(self, local_ip):
+        # Use the local end of the Supervisor ingress socket, never a request header.
+        try:
+            address = IPv4Address(local_ip)
+        except ValueError:
+            return
+        if address not in APP_NET or address in (APP_NET.network_address, APP_NET.broadcast_address):
+            return
+        with self.lock:
+            if self.enabled and self.info['state'] == 'paired' and self.logged_address != address:
+                logging.info('simpleLED Cloud | IPv4: %s', address)
+                self.logged_address = address
 
     def enroll(self, code):
         code = normalize_code(code)
@@ -224,6 +240,7 @@ class Panel(BaseHTTPRequestHandler):
         if not self.trusted():
             return self.reply(403)
         if self.path == '/status':
+            runtime.report_address(self.connection.getsockname()[0])
             with runtime.lock:
                 data = json.dumps(runtime.info).encode()
             return self.reply(200, data)

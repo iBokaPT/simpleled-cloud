@@ -15,19 +15,27 @@ button{cursor:pointer;background:#fc0;color:#171715;font-weight:650}button:disab
 <body><main><header><img src="icon.png" width="48" height="48" alt=""><h1>simpleLED Cloud</h1><small id="version"></small></header>
 <h2 id="name"></h2><div id="state" role="status">…</div>
 <form hidden autocomplete="off"><p id="help"></p><label><span id="label"></span><input type="password" maxlength="32" required spellcheck="false" autocomplete="off" placeholder="XXXX-XXXX-XXXX"></label><button></button></form>
-<p id="seen"></p><p id="access"></p></main>
+<p id="seen"></p><p id="access"></p>
+<details hidden><summary></summary><p id="proxy-help"></p></details></main>
 <script>
 const $=s=>document.querySelector(s);
 const messages={
- ru:['Ожидает подключения','Проверяем связь…','На связи','Повторяем подключение…','Проверьте код или получите новый','В кабинете выберите сервер и нажмите «Получить код».','Код подключения','Подключить','Последний отклик','Удалённый доступ выключен','Ожидаем разрешение из кабинета','Соединение запускается','Нет связи с приложением'],
- en:['Ready to pair','Checking connection…','Connected','Retrying…','Check your code or request a new one','Select the server in your dashboard and choose Get code.','Pairing code','Connect','Last response','Remote access off','Waiting for dashboard approval','Connection starting','App unreachable'],
- pt:['Pronto para ligar','A verificar…','Ligado','A tentar novamente…','Verifique o código ou peça outro','Selecione o servidor na sua conta e clique em Obter código.','Código de ligação','Ligar','Última resposta','Acesso remoto desativado','A aguardar autorização na conta','A iniciar ligação','Aplicação indisponível']};
+ ru:['Ожидает подключения','Проверяем связь…','На связи','Повторяем подключение…','Проверьте код или получите новый','В кабинете выберите сервер и нажмите «Получить код».','Код подключения','Подключить','Последний отклик','Удалённый доступ выключен','Ожидаем разрешение из кабинета','Процесс подключения запущен','Нет связи с приложением'],
+ en:['Ready to pair','Checking connection…','Connected','Retrying…','Check your code or request a new one','Select the server in your dashboard and choose Get code.','Pairing code','Connect','Last response','Remote access off','Waiting for dashboard approval','Connection process started','App unreachable'],
+ pt:['Pronto para ligar','A verificar…','Ligado','A tentar novamente…','Verifique o código ou peça outro','Selecione o servidor na sua conta e clique em Obter código.','Código de ligação','Ligar','Última resposta','Acesso remoto desativado','A aguardar autorização na conta','Processo de ligação iniciado','Aplicação indisponível']};
 const lang=navigator.language.slice(0,2), m=messages[lang]||messages.en;
 document.documentElement.lang=messages[lang]?lang:'en';
 $('#help').textContent=m[5];$('#label').textContent=m[6];$('button').textContent=m[7];
 const api=(path,options={})=>fetch(path,{cache:'no-store',signal:AbortSignal.timeout(6000),...options});
 let timer,epoch=0;
-function error(){ $('#state').textContent=m[12];$('#state').dataset.online='false'; }
+const diagnostics={
+ ru:['Ссылка вернула ошибку 400?', 'Сравните строку «simpleLED Cloud | IPv4» в журнале приложения с последней ошибкой «untrusted proxy» в журнале Home Assistant Core. Если адреса отличаются, не меняйте настройки.'],
+ en:['Link returned error 400?', 'Compare “simpleLED Cloud | IPv4” in the app log with the latest “untrusted proxy” error in Home Assistant Core. If the addresses differ, leave settings unchanged.'],
+ pt:['Erro 400 ao abrir a ligação?', 'Compare “simpleLED Cloud | IPv4” no registo da aplicação com o último erro “untrusted proxy” do Home Assistant Core. Se os endereços forem diferentes, não altere as definições.']
+};
+const [heading,hint]=diagnostics[lang]||diagnostics.en;
+$('summary').textContent=heading;$('#proxy-help').textContent=hint;
+function error(){ $('details').hidden=true; $('#state').textContent=m[12];$('#state').dataset.online='false'; }
 async function refresh(){
  const id=++epoch;
  try{
@@ -39,6 +47,7 @@ async function refresh(){
   $('form').hidden=!['waiting','denied'].includes(data.state);
   if($('form').hidden)$('input').value='';
   $('#seen').textContent=data.seen?m[8]+' · '+new Date(data.seen).toLocaleString():'';
+  $('details').hidden=!(data.state==='paired'&&data.allowed);
   $('#access').textContent=data.state==='paired'?m[data.running?11:data.allowed?10:9]:'';
  }catch{if(id===epoch)error()}
  finally{if(id===epoch)timer=setTimeout(refresh,4000)}
