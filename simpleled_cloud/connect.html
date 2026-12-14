@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>simpleLED Cloud · Подключение</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:16px;background:#141414;color:#f6f5ee;font:16px/1.5 system-ui}
+main{max-width:530px;margin:6vh auto;padding:clamp(18px,5vw,32px);border:1px solid #383835;background:#202020;border-radius:20px}
+header{color:#ffcd26;font-weight:700}h1{font-size:25px;margin:24px 0 8px;overflow-wrap:anywhere}p{color:#cccac2}
+button{width:100%;background:#ffcd26;color:#151515;font:inherit;font-weight:650;border:0;border-radius:10px;padding:13px;margin:8px 0;cursor:pointer}
+small{display:block;color:#bbb;margin-top:12px}#warning{color:#ffc86b}a{color:inherit}
+</style><script src="connect.js" defer></script></head>
+<body><main><header>simpleLED Cloud</header>
+<section aria-live="polite"><h1 id="title">Проверяем связь…</h1><p id="message"></p></section>
+<div id="approve" hidden>
+<button id="check">Только проверить</button>
+<small>Проверка не меняет настройки и не перезапускает Home Assistant.</small>
+<details><summary style="margin-top:24px;cursor:pointer">Исправить ошибку 400</summary>
+<p>При подтверждённой ошибке добавим адрес приложения в доверенные прокси и разрешим передачу адреса клиента. Прежние правила сохранятся. Оба входа ненадолго отключатся. После запуска проверьте оба входа и подтвердите изменения в Home Assistant за 5 минут. Если вход не работает, дождитесь отката.</p>
+<p>Продолжайте только с согласия владельца, актуальной резервной копией и запасным входом.</p>
+<button id="go">Разрешить настройку и перезапуск</button></details>
+<small>Home Assistant попросит войти с правами администратора. Закройте вкладку до входа, чтобы отменить. После входа дождитесь результата. Браузер запросит отзыв временной сессии.</small>
+</div>
+<p id="warning" role="alert"></p><a href="/" id="home" hidden>Открыть Home Assistant</a>
+</main></body></html>

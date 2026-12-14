@@ -12,21 +12,15 @@ input{font:600 19px monospace;text-align:center;letter-spacing:1px;background:va
 button{cursor:pointer;background:#fc0;color:#171715;font-weight:650}button:disabled{opacity:.6}
 #state{border-top:1px solid var(--line);padding-top:20px;font-weight:600}#state::before{content:"";display:inline-block;width:10px;height:10px;border-radius:100%;background:#ffbf26;margin-right:10px}#state[data-online=true]::before{background:#45bf87}
 #setup{margin:18px 0;border-top:1px solid var(--line);padding-top:8px}
-#setup ol{padding-left:22px}#setup li{margin:10px 0}#setup a{color:inherit;text-underline-offset:3px}
-#setup-clock{font-variant-numeric:tabular-nums;font-weight:650}
-#setup-cancel{background:transparent;color:var(--ink)}summary{cursor:pointer}
+#store{display:block;text-align:center;padding:12px;background:#ffcd26;color:#151515;font-weight:650;border-radius:10px;text-decoration:none}
+#setup a:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
 </style></head>
 <body><main><header><img src="icon.png" width="48" height="48" alt=""><h1>simpleLED Cloud</h1><small id="version"></small></header>
 <h2 id="name"></h2><div id="state" role="status">…</div>
 <form hidden autocomplete="off"><p id="help"></p><label><span id="label"></span><input type="password" maxlength="32" required spellcheck="false" autocomplete="off" placeholder="XXXX-XXXX-XXXX"></label><button></button></form>
 <p id="seen"></p><p id="access"></p>
-<section hidden id="setup">
-<div hidden id="prepare"><p id="install"></p>
-<p><a href="/config/apps/available" target="_blank" rel="noopener noreferrer" id="store"></a></p></div>
-<button id="setup-start" type="button"></button>
-<div hidden id="setup-steps"><p id="inspect"></p><p id="setup-clock"></p>
-<button type="button" id="setup-cancel"></button></div>
-<p role="status" id="setup-note"></p></section>
+<section hidden id="setup"><p id="hint"></p>
+<a href="connect.html" target="_blank" rel="noopener noreferrer" id="store"></a></section>
 </main>
 <script>
 const $=s=>document.querySelector(s);
@@ -40,42 +34,13 @@ $('#help').textContent=m[5];$('#label').textContent=m[6];$('button').textContent
 const api=(path,options={})=>fetch(path,{cache:'no-store',signal:AbortSignal.timeout(6000),...options});
 let timer,epoch=0;
 const guide={
- ru:['Ссылка вернула ошибку 400?', 'Установите «simpleLED Cloud — настройка прокси» версии 0.5.0. При запуске он временно получит права администратора HA. Вернитесь сюда после установки.',
- 'Открыть магазин HA','Помощник установлен · Начать проверку','Запустите помощник и откройте его веб-интерфейс. Там появится результат. Перезапуск возможен только после вашего подтверждения.',
- 'Осталось','Отменить','Проверьте соединение и повторите попытку.'],
- en:['Link returned error 400?', 'Install “simpleLED Cloud — настройка прокси” 0.5.0. It has HA admin rights while running. Return here after installation.',
- 'Open HA store','Helper installed · Start check','Start the helper and open its web UI for the result. Restart requires confirmation.',
- 'Time left','Cancel','Check your connection and try again.'],
- pt:['Erro 400 ao abrir a ligação?', 'Instale “simpleLED Cloud — настройка прокси” 0.5.0. O assistente tem direitos de administrador enquanto está em execução. Volte aqui após instalar.',
- 'Abrir loja HA','Já instalei · Iniciar verificação','Inicie o assistente e abra a interface web para ver o resultado. O reinício exige confirmação.',
- 'Tempo restante','Cancelar','Verifique a ligação e tente novamente.']
+ ru:['Настроить доступ','Если ссылка в кабинете уже открывается, всё готово. При ошибке 400 запустите настройку.'],
+ en:['Set up access','If your dashboard link opens, you are done. For error 400, run setup.'],
+ pt:['Configurar acesso','Se a ligação já abre, está tudo pronto. Para o erro 400, inicie a configuração.']
 };
 const g=guide[lang]||guide.en;
-let preparing=false;
-$('#install').textContent=g[1];
-$('#store').textContent=g[2];
-$('#inspect').textContent=g[4];
-$('#setup-cancel').textContent=g[6];
-let setupFailed=false;
-async function setup(action){
- const button=$('#setup-'+action);
- button.disabled=true;
- try{
-  const result=await api('setup/'+action,{method:'POST',headers:{'X-Cloud-Action':'setup'}});
-  setupFailed=!result.ok;
- }catch{setupFailed=true}
- finally{button.disabled=false;clearTimeout(timer);await refresh()}
-}
-function prepare(){
- $('#prepare').hidden=!preparing;
- $('#setup-start').textContent=g[preparing?3:0];
-}
-$('#setup-start').onclick=()=>{
- if(preparing)return setup('start');
- preparing=true;
- prepare();
-};
-$('#setup-cancel').onclick=()=>setup('cancel');
+$('#store').textContent=g[0];
+$('#hint').textContent=g[1];
 function error(){ $('#setup').hidden=true; $('#state').textContent=m[12];$('#state').dataset.online='false'; }
 async function refresh(){
  const id=++epoch;
@@ -88,14 +53,7 @@ async function refresh(){
   $('form').hidden=!['waiting','denied'].includes(data.state);
   if($('form').hidden)$('input').value='';
   $('#seen').textContent=data.seen?m[8]+' · '+new Date(data.seen).toLocaleString():'';
-  const left=data.setup_seconds||0;
   $('#setup').hidden=!(data.state==='paired'&&data.allowed&&data.running);
-  $('#setup-steps').hidden=!left;
-  $('#setup-start').hidden=!!left;
-  $('#setup-clock').textContent=g[5]+' · '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0');
-  $('#setup-note').textContent=setupFailed?g[7]:'';
-  if(left||$('#setup').hidden)preparing=false;
-  prepare();
   $('#access').textContent=data.state==='paired'?m[data.running?11:data.allowed?10:9]:'';
  }catch{if(id===epoch)error()}
  finally{if(id===epoch)timer=setTimeout(refresh,4000)}

@@ -15,7 +15,7 @@ import signal
 import subprocess
 from urllib.parse import urlencode
 
-VERSION = '0.5.0'
+VERSION = '0.6.0'
 HOST = 'api.cloud.simpleled.pt'
 PATH = '/api/v1/agent/heartbeat'
 DATA = Path('/data')
@@ -161,6 +161,7 @@ class Runtime:
         self.logged_address = None
         self.setup_until = 0
         self.setup_id = ''
+        self.browser_session = False
         self.info = dict(version=VERSION, state='checking', name='', seen=None,
                          allowed=enabled, running=False)
 
@@ -172,10 +173,11 @@ class Runtime:
                     or not self.info['running'] or now - self.updated >= 150
                     or self.connector.child is None or self.connector.child.poll() is not None):
                 self.setup_until = 0
-            elif action == 'start' and now >= self.setup_until:
+            elif action == 'browser' or (action == 'start' and now >= self.setup_until):
+                self.browser_session = action == 'browser'
                 self.setup_until = now + 600
                 self.setup_id = secrets.token_hex(16)
-            if now >= self.setup_until:
+            if now >= self.setup_until or self.browser_session != (action in ('browser', 'verify')):
                 return '', 0
             return self.setup_id, max(1, int(self.setup_until - now))
 
@@ -243,6 +245,11 @@ class Panel(BaseHTTPRequestHandler):
     def reply(self, status, data=b'', kind='application/json'):
         self.send_response(status)
         self.send_header('Cache-Control', 'no-store')
+        self.send_header('Referrer-Policy', 'no-referrer')
+        if self.path.partition('?')[0] == '/connect.html':
+            self.send_header('Content-Security-Policy', "default-src 'none'; script-src 'self'; "
+                             "style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; "
+                             "base-uri 'none'; form-action 'none'")
         self.send_header('Content-Type', kind)
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('Content-Length', str(len(data)))
@@ -263,6 +270,11 @@ class Panel(BaseHTTPRequestHandler):
             return self.reply(200, generation.encode('ascii'), 'text/plain')
         if not self.trusted():
             return self.reply(403)
+        page = self.path.partition('?')[0]
+        if page in ('/connect.html', '/connect.js'):
+            asset = Path(__file__).with_name(page[1:])
+            kind = 'text/javascript' if page.endswith('.js') else 'text/html'
+            return self.reply(200, asset.read_bytes(), kind + '; charset=utf-8')
         if self.path == '/status':
             runtime.report_address(self.connection.getsockname()[0])
             _, remaining = runtime.setup()
@@ -275,6 +287,19 @@ class Panel(BaseHTTPRequestHandler):
         self.reply(404)
 
     def do_POST(self):
+        if self.path in ('/connect/start', '/connect/check'):
+            if (not self.trusted() or self.headers.get('X-Cloud-Action') != 'connect'
+                    or 'Transfer-Encoding' in self.headers or self.headers.get('Content-Length', '0') != '0'):
+                return self.reply(403)
+            address = IPv4Address(self.connection.getsockname()[0])
+            if address not in APP_NET or address in (APP_NET.network_address, APP_NET.broadcast_address):
+                return self.reply(409)
+            runtime = self.server.runtime
+            generation, _ = runtime.setup('browser' if self.path.endswith('/start') else 'verify')
+            if not generation:
+                return self.reply(409)
+            return self.reply(200, json.dumps(dict(address=str(address), generation=generation,
+                                                   name=runtime.info['name'])).encode())
         if self.path in ('/setup/start', '/setup/cancel'):
             if (not self.trusted() or self.headers.get('X-Cloud-Action') != 'setup'
                     or 'Transfer-Encoding' in self.headers or self.headers.get('Content-Length', '0') != '0'):
