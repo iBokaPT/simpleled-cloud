@@ -11,11 +11,22 @@ p,small{color:var(--muted)}input,button{box-sizing:border-box;padding:14px;width
 input{font:600 19px monospace;text-align:center;letter-spacing:1px;background:var(--bg);color:var(--ink)}
 button{cursor:pointer;background:#fc0;color:#171715;font-weight:650}button:disabled{opacity:.6}
 #state{border-top:1px solid var(--line);padding-top:20px;font-weight:600}#state::before{content:"";display:inline-block;width:10px;height:10px;border-radius:100%;background:#ffbf26;margin-right:10px}#state[data-online=true]::before{background:#45bf87}
+#setup{margin:18px 0;border-top:1px solid var(--line);padding-top:8px}
+#setup ol{padding-left:22px}#setup li{margin:10px 0}#setup a{color:inherit;text-underline-offset:3px}
+#setup-clock{font-variant-numeric:tabular-nums;font-weight:650}
+#setup-cancel{background:transparent;color:var(--ink)}summary{cursor:pointer}
 </style></head>
 <body><main><header><img src="icon.png" width="48" height="48" alt=""><h1>simpleLED Cloud</h1><small id="version"></small></header>
 <h2 id="name"></h2><div id="state" role="status">…</div>
 <form hidden autocomplete="off"><p id="help"></p><label><span id="label"></span><input type="password" maxlength="32" required spellcheck="false" autocomplete="off" placeholder="XXXX-XXXX-XXXX"></label><button></button></form>
 <p id="seen"></p><p id="access"></p>
+<section hidden id="setup">
+<button id="setup-start" type="button"></button>
+<div hidden id="setup-steps"><p id="setup-clock"></p>
+<ol><li><a href="/config/apps/available" target="_blank" rel="noopener noreferrer" id="store"></a> <span id="install"></span></li>
+<li id="inspect"></li><li id="apply"></li><li id="verify"></li></ol>
+<button type="button" id="setup-cancel"></button></div>
+<p role="status" id="setup-note"></p></section>
 <details hidden><summary></summary><p id="proxy-help"></p></details></main>
 <script>
 const $=s=>document.querySelector(s);
@@ -35,7 +46,40 @@ const diagnostics={
 };
 const [heading,hint]=diagnostics[lang]||diagnostics.en;
 $('summary').textContent=heading;$('#proxy-help').textContent=hint;
-function error(){ $('details').hidden=true; $('#state').textContent=m[12];$('#state').dataset.online='false'; }
+const guide={
+ ru:['Настроить удалённый доступ','Время на настройку','Открыть магазин HA','Установите «simpleLED Cloud — настройка прокси» из того же репозитория. При запуске помощник получает права администратора HA.',
+ 'Запустите помощник с выключенным разрешением. Прочитайте его журнал. Если доступ уже настроен, удалите помощник.',
+ 'Если нужна настройка, проверьте запасной вход и резервную копию. С согласия владельца включите разрешение в конфигурации помощника, сохраните и запустите его ещё раз. HA перезапустится.',
+ 'Проверьте оба входа. Подтвердите изменения в HA за 5 минут только при успехе. Иначе дождитесь отката. Удалите помощник.',
+ 'Закрыть настройку','Проверьте связь и разрешения, затем повторите попытку.','Первый шаг только открывает настройку на 10 минут.'],
+ en:['Set up remote access','Time remaining','Open HA store','Install “simpleLED Cloud — настройка прокси” from the same repository. The helper has HA admin rights while running.',
+ 'Start the helper with permission off. Read its log. If access is configured, remove the helper.',
+ 'If required, check backup access and a recent backup. With owner consent, enable permission in helper settings, save and start it again. HA will restart.',
+ 'Test both logins. Confirm in HA within 5 minutes only if both work. Otherwise wait for rollback. Remove the helper.',
+ 'Close setup','Check connectivity and permissions, then retry.','This opens a 10-minute setup window only.'],
+ pt:['Configurar acesso remoto','Tempo restante','Abrir loja HA','Instale “simpleLED Cloud — настройка прокси” do mesmo repositório. O assistente tem direitos de administrador enquanto está em execução.',
+ 'Inicie o assistente com a permissão desligada. Leia o registo. Se o acesso já estiver configurado, remova o assistente.',
+ 'Se necessário, verifique o acesso alternativo e a cópia de segurança. Com autorização do proprietário, ative a permissão, guarde e inicie o assistente novamente. O HA vai reiniciar.',
+ 'Teste os dois acessos. Confirme no HA em 5 minutos apenas se ambos funcionarem. Caso contrário, aguarde a reversão. Remova o assistente.',
+ 'Fechar configuração','Verifique a ligação e as permissões e tente novamente.','Este passo apenas abre a configuração durante 10 minutos.']
+};
+const g=guide[lang]||guide.en;
+['setup-start','store','install','inspect','apply','verify','setup-cancel'].forEach((key,i)=>{
+ $('#'+key).textContent=g[i?i+1:0];
+});
+let setupFailed=false;
+async function setup(action){
+ const button=$('#setup-'+action);
+ button.disabled=true;
+ try{
+  const result=await api('setup/'+action,{method:'POST',headers:{'X-Cloud-Action':'setup'}});
+  setupFailed=!result.ok;
+ }catch{setupFailed=true}
+ finally{button.disabled=false;clearTimeout(timer);await refresh()}
+}
+$('#setup-start').onclick=()=>setup('start');
+$('#setup-cancel').onclick=()=>setup('cancel');
+function error(){ $('#setup').hidden=true; $('details').hidden=true; $('#state').textContent=m[12];$('#state').dataset.online='false'; }
 async function refresh(){
  const id=++epoch;
  try{
@@ -47,6 +91,12 @@ async function refresh(){
   $('form').hidden=!['waiting','denied'].includes(data.state);
   if($('form').hidden)$('input').value='';
   $('#seen').textContent=data.seen?m[8]+' · '+new Date(data.seen).toLocaleString():'';
+  const left=data.setup_seconds||0;
+  $('#setup').hidden=!(data.state==='paired'&&data.allowed&&data.running);
+  $('#setup-steps').hidden=!left;
+  $('#setup-start').hidden=!!left;
+  $('#setup-clock').textContent=g[1]+' · '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0');
+  $('#setup-note').textContent=setupFailed?g[8]:left?'':g[9];
   $('details').hidden=!(data.state==='paired'&&data.allowed);
   $('#access').textContent=data.state==='paired'?m[data.running?11:data.allowed?10:9]:'';
  }catch{if(id===epoch)error()}

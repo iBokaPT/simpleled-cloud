@@ -15,7 +15,7 @@ import signal
 import subprocess
 from urllib.parse import urlencode
 
-VERSION = '0.3.1'
+VERSION = '0.4.0'
 HOST = 'api.cloud.simpleled.pt'
 PATH = '/api/v1/agent/heartbeat'
 DATA = Path('/data')
@@ -159,8 +159,25 @@ class Runtime:
         self.updated = time.monotonic()
         self.code = ''
         self.logged_address = None
+        self.setup_until = 0
+        self.setup_id = ''
         self.info = dict(version=VERSION, state='checking', name='', seen=None,
                          allowed=enabled, running=False)
+
+    def setup(self, action=None):
+        # A local generation ID binds both helper runs. It grants no HA access.
+        with self.lock:
+            now = time.monotonic()
+            if (action == 'cancel' or not self.enabled or self.info['state'] != 'paired'
+                    or not self.info['running'] or now - self.updated >= 150
+                    or self.connector.child is None or self.connector.child.poll() is not None):
+                self.setup_until = 0
+            elif action == 'start' and now >= self.setup_until:
+                self.setup_until = now + 600
+                self.setup_id = secrets.token_hex(16)
+            if now >= self.setup_until:
+                return '', 0
+            return self.setup_id, max(1, int(self.setup_until - now))
 
     def report_address(self, local_ip):
         # Use the local end of the Supervisor ingress socket, never a request header.
@@ -207,6 +224,8 @@ class Runtime:
                 self.code = ''
             previous = self.info['state']
             self.info.update(state=state, running=self.connector.child is not None)
+            if state != 'paired' or not self.info['running']:
+                self.setup_until = 0
             if state == 'paired':
                 self.info['seen'] = datetime.now(timezone.utc).isoformat()
                 self.info['name'] = names[0] if names else ''
@@ -237,12 +256,18 @@ class Panel(BaseHTTPRequestHandler):
         runtime = self.server.runtime
         if self.path == '/health':
             return self.reply(200 if time.monotonic()-runtime.updated < 150 else 503)
+        if self.path == '/setup/check' and IPv4Address(self.client_address[0]) in APP_NET:
+            generation, _ = runtime.setup()
+            if not generation:
+                return self.reply(409)
+            return self.reply(200, generation.encode('ascii'), 'text/plain')
         if not self.trusted():
             return self.reply(403)
         if self.path == '/status':
             runtime.report_address(self.connection.getsockname()[0])
+            _, remaining = runtime.setup()
             with runtime.lock:
-                data = json.dumps(runtime.info).encode()
+                data = json.dumps(dict(runtime.info, setup_seconds=remaining)).encode()
             return self.reply(200, data)
         if self.path in ('/', '/icon.png'):
             file = Path(__file__).with_name('icon.png' if self.path != '/' else 'panel.html')
@@ -250,6 +275,13 @@ class Panel(BaseHTTPRequestHandler):
         self.reply(404)
 
     def do_POST(self):
+        if self.path in ('/setup/start', '/setup/cancel'):
+            if (not self.trusted() or self.headers.get('X-Cloud-Action') != 'setup'
+                    or 'Transfer-Encoding' in self.headers or self.headers.get('Content-Length', '0') != '0'):
+                return self.reply(403)
+            action = self.path.rsplit('/', 1)[1]
+            generation, _ = self.server.runtime.setup(action)
+            return self.reply(204 if generation or action == 'cancel' else 409)
         if (not self.trusted() or self.path != '/pair' or self.headers.get('X-Cloud-Action') != 'pair'
                 or 'Transfer-Encoding' in self.headers):
             return self.reply(403)
