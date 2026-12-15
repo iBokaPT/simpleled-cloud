@@ -1,21 +1,18 @@
 # simpleLED Cloud
 
-Подключите Home Assistant к личному кабинету по одноразовому коду. В кабинете можно проверить связь с приложением и открыть Home Assistant по защищённой ссылке после настройки доступа.
+Connect Home Assistant to your simpleLED Cloud dashboard with a one-time code. Check the connection and manage remote access from the app.
 
-## Первое подключение
+## Get started
 
-1. Установите приложение, запустите его и откройте веб-интерфейс.
-2. В кабинете добавьте сервер и нажмите «Получить код».
-3. С согласия владельца введите код и нажмите «Подключить и разрешить доступ». Сверьте название объекта.
+1. Install the app, select **Start**, then **Open web UI**.
+2. In your simpleLED Cloud dashboard, add a server or request a new code for the existing server.
+3. With the owner’s permission, enter the code and select **Connect and allow remote access**. Check the server name.
+4. If you did not request a link when adding the server, approve access in the dashboard.
 
-Если создание ссылки уже выбрано в кабинете, дождитесь её появления. Иначе разрешите доступ в карточке объекта. Открывать конфигурацию и перезапускать приложение не нужно. Отключить доступ можно прямо в приложении.
+**Back to Home Assistant** leaves the app running. **Disable remote access** disconnects the remote link.
 
-Для диагностики выберите «Настроить доступ» → «Только проверить». Войдите в Home Assistant и дождитесь результата.
+If your link works, setup is complete. For HTTP error 400, see **Documentation** before changing any settings. You do not need a separate helper app.
 
-При ошибке 400 откройте приложение через HTTPS и нажмите «Настроить доступ». Раскройте «Исправить ошибку 400». Проверьте адрес и условия перезапуска, затем подтвердите действие входом в Home Assistant. Второе приложение не требуется. После перезапуска проверьте оба входа и подтвердите изменения в Home Assistant за пять минут. Если вход не работает, дождитесь отката.
+## Before updating
 
-## Обновление
-
-Сначала проверьте, что можете войти в Home Assistant без ссылки simpleLED Cloud. Обновляйте установленное приложение без удаления. После запуска проверьте версию и имя объекта. Если появился запрос нового кода, сначала проверьте, что открыли прежнюю установку.
-
-Если доступ отключился, откройте веб-интерфейс приложения через независимый вход в Home Assistant и нажмите «Разрешить удалённый доступ». Проверьте карточку объекта в кабинете и при необходимости снова разрешите подключение. Не удаляйте привязку. Старый параметр в конфигурации нужен только для переноса настроек. Управляйте доступом в веб-интерфейсе приложения.
+Check that you can sign in without the simpleLED Cloud link. Back up your installation and update in place. After the update, check the server name and remote access status. If access is off, use your independent connection to open the web UI and select **Allow remote access** with the owner’s permission. Check the dashboard for any pending approval. Keep the existing pairing.

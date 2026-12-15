@@ -1,13 +1,12 @@
-# simpleLED Cloud для Home Assistant OS
+# simpleLED Cloud for Home Assistant OS
 
-[Добавить репозиторий в Home Assistant](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2FiBokaPT%2Fsimpleled-cloud)
+[Add repository to Home Assistant](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2FiBokaPT%2Fsimpleled-cloud)
 
-1. Выберите нужный сервер Home Assistant и подтвердите добавление. Для ручного добавления в магазине приложений используйте `https://github.com/iBokaPT/simpleled-cloud`.
-2. В магазине найдите **simpleLED Cloud**, нажмите «Установить», затем «Запустить» и «Открыть веб-интерфейс».
-3. Получите код в карточке объекта в кабинете simpleLED Cloud и введите его в приложении в течение 10 минут.
+1. Select the Home Assistant server and confirm. To add the repository manually, use `https://github.com/iBokaPT/simpleled-cloud`.
+2. Install **simpleLED Cloud**, select **Start**, then **Open web UI**.
+3. Request a code in the simpleLED Cloud dashboard. With the owner’s permission, enter the code within 10 minutes and select **Connect and allow remote access**.
+4. Approve access in the dashboard if you did not request a link when adding the server.
 
-Версия 0.6.2 предназначена для тестирования на aarch64 и amd64. Для подключения требуется совместимая версия облачного сервиса. С согласия владельца нажмите «Подключить и разрешить доступ». Если ссылка не была запрошена заранее, подтвердите доступ в кабинете.
+Supports aarch64 and amd64 with a compatible cloud service. For HTTP error 400, open **Set up access** in the app. The separate experimental helper is for older versions only.
 
-[Инструкция · English · Português](simpleled_cloud/DOCS.md) · [Сторонние компоненты](simpleled_cloud/NOTICE.md)
-
-При ошибке 400 откройте «Настроить доступ» в основном приложении. Экспериментальный помощник 0.5.0 предназначен для прежней версии. Для 0.6.2 он не требуется.
+[Instructions](simpleled_cloud/DOCS.md) · [Third-party notices](simpleled_cloud/NOTICE.md)

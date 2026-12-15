@@ -6,6 +6,8 @@
 @media(prefers-color-scheme:dark){:root{--bg:#141414;--panel:#1f1f1f;--line:#343431;--ink:#f3f3ef;--muted:#bcbcb3}}
 body{margin:0;padding:clamp(12px,5vw,54px);font:16px/1.5 system-ui;color:var(--ink);background:var(--bg)}
 main{max-width:480px;margin:auto;padding:clamp(16px,5vw,36px);background:var(--panel);border:1px solid var(--line);border-radius:20px}
+#home{display:inline-flex;align-items:center;min-height:44px;color:var(--ink);font-weight:600;text-decoration:none;margin-bottom:12px}
+#home:hover,#home:focus-visible{text-decoration:underline}
 header{display:flex;align-items:center;gap:12px}small{margin-left:auto}h1{font-size:21px;margin:0}h2{font-size:22px;overflow-wrap:anywhere}
 p,small{color:var(--muted)}input,button{box-sizing:border-box;padding:14px;width:100%;margin-top:10px;font:inherit;border:1px solid var(--line);border-radius:10px}
 input{font:600 19px monospace;text-align:center;letter-spacing:1px;background:var(--bg);color:var(--ink)}
@@ -16,7 +18,7 @@ button{cursor:pointer;background:#fc0;color:#171715;font-weight:650}button:disab
 #toggle{background:transparent;color:var(--ink)}
 #setup a:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
 </style></head>
-<body><main><header><img src="icon.png" width="48" height="48" alt=""><h1>simpleLED Cloud</h1><small id="version"></small></header>
+<body><main><a id="home" href="/" target="_top" referrerpolicy="no-referrer">← Back to Home Assistant</a><header><img src="icon.png" width="48" height="48" alt=""><h1>simpleLED Cloud</h1><small id="version"></small></header>
 <h2 id="name"></h2><div id="state" role="status">…</div>
 <form hidden autocomplete="off"><p id="help"></p><label><span id="label"></span><input type="password" maxlength="32" required spellcheck="false" autocomplete="off" placeholder="XXXX-XXXX-XXXX"></label><button></button></form>
 <p id="seen"></p><p id="access"></p>
@@ -30,7 +32,16 @@ const messages={
  ru:['Ожидает подключения','Проверяем связь…','На связи','Повторяем подключение…','Проверьте код или получите новый','В кабинете выберите сервер и нажмите «Получить код».','Код подключения','Подключить и разрешить доступ','Последний отклик','Удалённый доступ выключен','Ожидаем разрешение из кабинета','Процесс подключения запущен','Нет связи с приложением'],
  en:['Ready to pair','Checking connection…','Connected','Retrying…','Check your code or request a new one','Select the server in your dashboard and choose Get code.','Pairing code','Connect and allow remote access','Last response','Remote access off','Waiting for dashboard approval','Connection process started','App unreachable'],
  pt:['Pronto para ligar','A verificar…','Ligado','A tentar novamente…','Verifique o código ou peça outro','Selecione o servidor na sua conta e clique em Obter código.','Código de ligação','Ligar e permitir acesso remoto','Última resposta','Acesso remoto desativado','A aguardar autorização na conta','Processo de ligação iniciado','Aplicação indisponível']};
-const lang=navigator.language.slice(0,2), m=messages[lang]||messages.en;
+// Ingress may be isolated. Only use the language on the host document.
+function hostLanguage(){
+ try{
+  if(window.parent!==window)return window.parent.document.documentElement.lang || 'en';
+ }catch{}
+ return 'en';
+}
+const lang=hostLanguage().toLowerCase().split(/[-_]/)[0], m=messages[lang]||messages.en;
+if(lang==='ru')$('#home').textContent='← Вернуться в Home Assistant';
+if(lang==='pt')$('#home').textContent='← Voltar ao Home Assistant';
 document.documentElement.lang=messages[lang]?lang:'en';
 $('#help').textContent=m[5];$('#label').textContent=m[6];$('button').textContent=m[7];
 const api=(path,options={})=>fetch(path,{cache:'no-store',signal:AbortSignal.timeout(6000),...options});
@@ -71,7 +82,7 @@ async function refresh(){
   $('#state').dataset.online=data.state==='paired';
   $('form').hidden=!['waiting','denied'].includes(data.state);
   if($('form').hidden)$('input').value='';
-  $('#seen').textContent=data.seen?m[8]+' · '+new Date(data.seen).toLocaleString():'';
+  $('#seen').textContent=data.seen?m[8]+' · '+new Date(data.seen).toLocaleString(document.documentElement.lang):'';
   $('#setup').hidden=!(data.state==='paired'&&data.allowed&&data.running);
   toggle.hidden=data.state!=='paired';
   toggle.dataset.action=data.allowed?'off':'on';

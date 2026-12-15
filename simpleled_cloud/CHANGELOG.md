@@ -1,44 +1,50 @@
+# 0.6.4
+
+- Select **Back to Home Assistant** to leave the web UI without disconnecting remote access.
+- The panel uses the Home Assistant page language when available. It defaults to English. The app description, documentation, release notes and setup wizard are now in English.
+- Before updating, test an independent way to sign in. The app will briefly disconnect while it restarts.
+
 # 0.6.3
 
-- При первом запуске приложение переносит прежнее разрешение, если Home Assistant его передал. Решение из веб-интерфейса имеет приоритет.
-- Если разрешение потерялось, приложение оставляет доступ закрытым без запроса на удаление туннеля. Для восстановления нужен независимый вход в Home Assistant.
-- Перед обновлением проверьте запасной вход. Восстановление ранее удалённого туннеля может потребовать повторного разрешения в кабинете.
+- On first launch, the app imports the previous permission if Home Assistant supplies it. The choice saved in the web UI takes priority.
+- If the setting is missing, remote access stays off without requesting tunnel deletion. Use an independent connection to restore access.
+- Check your backup login before updating. If a tunnel was already removed, you may need to approve access again in the dashboard.
 
 # 0.6.2
 
-- При вводе кода достаточно нажать «Подключить и разрешить доступ». Переключатель в конфигурации и перезапуск приложения больше не нужны.
-- Управлять доступом можно в веб-интерфейсе приложения. После обновления проверьте состояние доступа. Если Home Assistant не передал прежнюю настройку, доступ останется выключенным до вашего разрешения.
+- Select **Connect and allow remote access** when entering the code. No separate configuration step or app restart is required.
+- Manage access in the web UI. Check it after updating. If Home Assistant did not transfer your setting, access stays off until you allow it.
 
 # 0.6.1
 
-- Исправлена проверка стандартной конфигурации HTTP в Home Assistant 2026.12.2. Отключённый параметр проверки удалённого сертификата больше не блокирует мастер.
-- Режим «Только проверить» сохраняет настройки без изменений и не перезапускает Home Assistant.
+- Fixed the HTTP configuration check for Home Assistant 2026.12.2. The default disabled remote peer certificate check no longer blocks setup.
+- **Check only** leaves settings unchanged and does not restart Home Assistant.
 
 # 0.6.0
 
-- «Только проверить» показывает, разрешён ли адрес приложения, без изменений сети и перезапуска.
-- Настройка при ошибке 400 открывается в браузере из основного приложения. Отдельная установка помощника не требуется.
-- Перед входом видны адрес, условия перезапуска и порядок отката. Автоматического подтверждения после перезапуска нет.
+- **Check only** shows whether the app address is trusted without changing network settings or restarting Home Assistant.
+- Open the browser wizard for error 400 from the main app. No separate helper is required.
+- Review the address, restart conditions and rollback instructions before signing in. Confirmation after restart remains manual.
 
 # 0.5.0
 
-- Установку помощника можно завершить до начала отсчёта. Обновите оба приложения перед проверкой.
-- Помощник сам сверяет адрес и показывает результат в веб-интерфейсе. Изменения требуют отдельного подтверждения.
+- Install the helper before starting the countdown. Update both apps before running the check.
+- The helper checks the address and displays the result in its web UI. Changes require separate confirmation.
 
 # 0.4.0
 
-- Кнопка «Настроить удалённый доступ» открывает настройку на 10 минут при работающем соединении.
-- Для ошибки 400 доступен отдельный экспериментальный помощник. Установка обновления сама по себе не меняет доверенные адреса и не перезапускает Home Assistant.
-- Основное приложение сохраняет прежние права и данные. Перед обновлением проверьте запасной вход и сделайте резервную копию.
+- Remote access setup stays available for ten minutes while connected.
+- Added an experimental helper for error 400. Updating alone does not change trusted addresses or restart Home Assistant.
+- Permissions and data are preserved. Check your backup login and create a backup before updating.
 
 # 0.3.1
 
-- Увеличили значок и добавили логотип в карточку.
-- Добавили подсказку для ошибки 400. При открытии подключённого приложения с разрешённым доступом его локальный адрес появляется в журнале приложения.
-- Сохранили формат привязки и параметров версии 0.3.0. Новых прав нет. Настройки HTTP Home Assistant не изменяются.
+- Enlarged the icon and added a logo to the app card.
+- Added help for error 400. Opening the connected app with remote access allowed logs the local app address.
+- Kept the pairing and settings format from 0.3.0. No new permissions or changes to Home Assistant HTTP settings.
 
-Перед обновлением сохраните резервную копию и проверьте запасной способ входа. На время перезапуска приложения соединение прервётся.
+Back up your installation and check your backup login before updating. The connection pauses while the app restarts.
 
 # 0.3.0
 
-- Подключение по одноразовому коду через интерфейс приложения.
+- Pair using a one-time code in the web UI.
