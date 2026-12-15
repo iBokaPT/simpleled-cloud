@@ -1,5 +1,5 @@
 name: simpleLED Cloud
-version: "0.6.2"
+version: "0.6.3"
 slug: simpleled_cloud
 description: Подключите Home Assistant к simpleLED Cloud по коду. Проверяйте связь и управляйте удалённым доступом.
 arch:
@@ -12,4 +12,5 @@ ingress: true
 ingress_port: 8099
 watchdog: "http://[HOST]:[PORT:8099]/health"
 options: {}
-schema: false
+schema:
+  allow_remote_access: bool?

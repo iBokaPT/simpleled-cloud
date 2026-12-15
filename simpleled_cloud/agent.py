@@ -15,20 +15,20 @@ import signal
 import subprocess
 from urllib.parse import urlencode
 
-VERSION = '0.6.2'
+VERSION = '0.6.3'
 HOST = 'api.cloud.simpleled.pt'
 PATH = '/api/v1/agent/heartbeat'
 DATA = Path('/data')
 APP_NET = IPv4Network('172.30.33.0/24')
 
 
-def send(token, code='', receive=None, info=None):
+def send(token, code='', receive=None, info=None, *, unknown=False):
     connection = HTTPSConnection(HOST, timeout=12)
     try:
         connection.request('POST', PATH, urlencode({'code': code}) if code else '', {
             'Authorization': 'Bearer ' + token,
             'X-Agent-Version': VERSION,
-            **({'X-Agent-Access': '1' if receive else '0'} if not code and info else
+            **({'X-Agent-Access': '1' if receive else '0'} if not code and info and not unknown else
                {'X-Agent-Access': '1'} if receive and not code else {}),
             'Content-Type': 'application/x-www-form-urlencoded',
         })
@@ -153,20 +153,33 @@ def local_access(directory):
     if not (directory / 'agent.key').exists():
         return False
     try:
-        return (directory / 'remote-access').read_text() == 'on'
+        value = (directory / 'remote-access').read_bytes()
+        return {b'on': True, b'off': False}.get(value)
     except FileNotFoundError:
-        # Older installations may still have the Supervisor option.
-        try:
-            options = json.loads((directory / 'options.json').read_text())
-        except (FileNotFoundError, ValueError):
-            return False
-        return isinstance(options, dict) and options.get('allow_remote_access') is True
+        pass
+    try:
+        options = json.loads((directory / 'options.json').read_text())
+    except (FileNotFoundError, ValueError):
+        return None
+    legacy = options.get('allow_remote_access') if isinstance(options, dict) else None
+    if isinstance(legacy, bool):
+        save_access(directory, legacy)
+        return legacy
+    # Missing migration data must neither grant access nor revoke an owner request.
+    return None
+
+
+def save_access(directory, enabled):
+    pending = directory / 'remote-access.tmp'
+    pending.write_text('on' if enabled else 'off')
+    pending.replace(directory / 'remote-access')
 
 
 class Runtime:
     def __init__(self, directory, enabled):
         self.directory = directory
-        self.enabled = enabled
+        self.unknown = enabled is None
+        self.enabled = enabled is True
         self.connector = Connector()
         self.lock = Lock()
         self.wake = Event()
@@ -178,7 +191,7 @@ class Runtime:
         self.setup_id = ''
         self.browser_session = False
         self.info = dict(version=VERSION, state='checking', name='', seen=None,
-                         allowed=enabled, running=False)
+                         allowed=self.enabled, running=False)
 
     def setup(self, action=None):
         # A local generation ID binds preview and confirmation. It grants no HA access.
@@ -210,9 +223,8 @@ class Runtime:
                 self.logged_address = address
 
     def _save_access(self, enabled):
-        pending = self.directory / 'remote-access.tmp'
-        pending.write_text('on' if enabled else 'off')
-        pending.replace(self.directory / 'remote-access')
+        save_access(self.directory, enabled)
+        self.unknown = False
         self.enabled = self.info['allowed'] = enabled
 
     def set_access(self, enabled):
@@ -247,7 +259,11 @@ class Runtime:
                 # Only a new pairing action authorizes this fresh local key.
                 with self.lock:
                     self.pending_access = True
-            return send(key, invitation, grants.append if self.enabled else None, names.append)
+            with self.lock:
+                enabled, unknown = self.enabled, self.unknown
+            if unknown:
+                return send(key, invitation, None, names.append, unknown=True)
+            return send(key, invitation, grants.append if enabled else None, names.append)
         if not code and not (self.directory/'agent.key').exists():
             state = 'waiting'
         else:
