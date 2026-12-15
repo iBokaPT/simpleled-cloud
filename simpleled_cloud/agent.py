@@ -15,7 +15,7 @@ import signal
 import subprocess
 from urllib.parse import urlencode
 
-VERSION = '0.6.1'
+VERSION = '0.6.2'
 HOST = 'api.cloud.simpleled.pt'
 PATH = '/api/v1/agent/heartbeat'
 DATA = Path('/data')
@@ -149,6 +149,20 @@ def cycle(directory, code, enabled, connector):
     return status
 
 
+def local_access(directory):
+    if not (directory / 'agent.key').exists():
+        return False
+    try:
+        return (directory / 'remote-access').read_text() == 'on'
+    except FileNotFoundError:
+        # Older installations may still have the Supervisor option.
+        try:
+            options = json.loads((directory / 'options.json').read_text())
+        except (FileNotFoundError, ValueError):
+            return False
+        return isinstance(options, dict) and options.get('allow_remote_access') is True
+
+
 class Runtime:
     def __init__(self, directory, enabled):
         self.directory = directory
@@ -158,6 +172,7 @@ class Runtime:
         self.wake = Event()
         self.updated = time.monotonic()
         self.code = ''
+        self.pending_access = False
         self.logged_address = None
         self.setup_until = 0
         self.setup_id = ''
@@ -194,12 +209,31 @@ class Runtime:
                 logging.info('simpleLED Cloud | IPv4: %s', address)
                 self.logged_address = address
 
+    def _save_access(self, enabled):
+        pending = self.directory / 'remote-access.tmp'
+        pending.write_text('on' if enabled else 'off')
+        pending.replace(self.directory / 'remote-access')
+        self.enabled = self.info['allowed'] = enabled
+
+    def set_access(self, enabled):
+        with self.lock:
+            if self.info['state'] != 'paired':
+                return False
+            self._save_access(enabled)
+            if not enabled:
+                self.setup_until = 0
+                self.connector.stop()
+                self.info['running'] = False
+            self.wake.set()
+            return True
+
     def enroll(self, code):
         code = normalize_code(code)
         with self.lock:
             if self.info['state'] not in ('waiting', 'denied') or not re.fullmatch('[2-9A-HJ-NP-Z]{12}', code):
                 return False
             self.code = code
+            self.pending_access = False
             self.info['state'] = 'checking'
             self.wake.set()
             return True
@@ -209,21 +243,28 @@ class Runtime:
             code = self.code
         grants, names = [], []
         def submit(key, invitation=''):
+            if invitation:
+                # Only a new pairing action authorizes this fresh local key.
+                with self.lock:
+                    self.pending_access = True
             return send(key, invitation, grants.append if self.enabled else None, names.append)
         if not code and not (self.directory/'agent.key').exists():
             state = 'waiting'
         else:
             state = connect(self.directory, code, submit)
-        try:
-            self.connector.update(grants[0] if grants and state == 'paired' else None)
-        except OSError as error:
-            self.connector.stop()
-            logging.error('Connection startup failed (%s)', type(error).__name__)
         with self.lock:
             if code != self.code:
                 return
+            if self.pending_access and state == 'paired':
+                self._save_access(True)
+            try:
+                self.connector.update(grants[0] if self.enabled and grants and state == 'paired' else None)
+            except OSError as error:
+                self.connector.stop()
+                logging.error('Connection startup failed (%s)', type(error).__name__)
             if state != 'retry':
                 self.code = ''
+                self.pending_access = False
             previous = self.info['state']
             self.info.update(state=state, running=self.connector.child is not None)
             if state != 'paired' or not self.info['running']:
@@ -307,7 +348,12 @@ class Panel(BaseHTTPRequestHandler):
             action = self.path.rsplit('/', 1)[1]
             generation, _ = self.server.runtime.setup(action)
             return self.reply(204 if generation or action == 'cancel' else 409)
-        if (not self.trusted() or self.path != '/pair' or self.headers.get('X-Cloud-Action') != 'pair'
+        if self.path in ('/access/on', '/access/off'):
+            if (not self.trusted() or self.headers.get('X-Cloud-Action') != 'access'
+                    or 'Transfer-Encoding' in self.headers or self.headers.get('Content-Length', '0') != '0'):
+                return self.reply(403)
+            return self.reply(204 if self.server.runtime.set_access(self.path == '/access/on') else 409)
+        if (not self.trusted() or self.path != '/pair' or self.headers.get('X-Cloud-Action') != 'pair-access'
                 or 'Transfer-Encoding' in self.headers):
             return self.reply(403)
         try:
@@ -324,8 +370,7 @@ def main():
     os.umask(0o077)
     logging.Formatter.converter = time.gmtime
     logging.basicConfig(level=logging.INFO, format='%(asctime)s UTC %(levelname)s %(message)s')
-    options = json.loads((DATA / 'options.json').read_text())
-    runtime = Runtime(DATA, options.get('allow_remote_access') is True)
+    runtime = Runtime(DATA, local_access(DATA))
     stop = Event()
     def finish(*args):
         stop.set()

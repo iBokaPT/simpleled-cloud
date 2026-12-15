@@ -1,4 +1,0 @@
-configuration:
-  allow_remote_access:
-    name: Allow remote access
-    description: Enable only with owner consent. Restart the app to apply changes.

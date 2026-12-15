@@ -1,4 +1,0 @@
-configuration:
-  allow_remote_access:
-    name: Permitir acesso remoto
-    description: Ative apenas com autorização do proprietário. Reinicie a aplicação para aplicar alterações.
