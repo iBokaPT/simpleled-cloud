@@ -1,5 +1,5 @@
 """Outbound registration, heartbeat and optional managed connection. Never follow redirects with credentials."""
-from http.client import HTTPException, HTTPSConnection
+from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from ipaddress import IPv4Address, IPv4Network
 from datetime import datetime, timezone
@@ -15,19 +15,50 @@ import signal
 import subprocess
 from urllib.parse import urlencode
 
-VERSION = '0.6.4'
+VERSION = '0.6.5'
 HOST = 'api.cloud.simpleled.pt'
 PATH = '/api/v1/agent/heartbeat'
 DATA = Path('/data')
 APP_NET = IPv4Network('172.30.33.0/24')
 
 
+def is_home_assistant(port):
+    # Only public HA endpoints on the fixed local service. Never forward credentials.
+    connection = HTTPConnection('homeassistant', port, timeout=2)
+    try:
+        connection.request('GET', '/auth/providers')
+        response = connection.getresponse()
+        if response.status != 200 or response.headers.get_content_type() != 'application/json':
+            return False
+        raw = response.read(16385)
+        if len(raw) > 16384:
+            return False
+        providers = json.loads(raw)
+        if isinstance(providers, dict):
+            providers = providers.get('providers')
+        return (isinstance(providers, list) and bool(providers)
+                and all(isinstance(item, dict) and isinstance(item.get('type'), str)
+                        and isinstance(item.get('name'), str) for item in providers)
+                and any(item['type'] == 'homeassistant' for item in providers))
+    except (OSError, HTTPException, ValueError, RecursionError):
+        return False
+    finally:
+        connection.close()
+
+
+def detect_port():
+    matches = [port for port in (8123, 80) if is_home_assistant(port)]
+    return matches[0] if len(matches) == 1 else None
+
+
 def send(token, code='', receive=None, info=None, *, unknown=False):
+    port = detect_port() if receive and not code and not unknown else None
     connection = HTTPSConnection(HOST, timeout=12)
     try:
         connection.request('POST', PATH, urlencode({'code': code}) if code else '', {
             'Authorization': 'Bearer ' + token,
             'X-Agent-Version': VERSION,
+            **({'X-Agent-HA-Port': str(port)} if port else {}),
             **({'X-Agent-Access': '1' if receive else '0'} if not code and info and not unknown else
                {'X-Agent-Access': '1'} if receive and not code else {}),
             'Content-Type': 'application/x-www-form-urlencoded',

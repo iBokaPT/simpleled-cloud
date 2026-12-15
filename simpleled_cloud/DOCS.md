@@ -11,7 +11,9 @@ Select **Back to Home Assistant** to leave the app without disconnecting. Manage
 
 ## If the link returns HTTP 400
 
-The setup wizard is experimental. It supports Home Assistant OS with Core 2026.12.x and plain HTTP on internal port 8123. Use a separate HTTPS connection in a browser. Keep a working backup and an independent way to sign in. Avoid concurrent network changes.
+With remote access allowed, the app checks the local Home Assistant sign-in service on HTTP ports 80 and 8123. Exactly one must respond with the built-in Home Assistant login provider. If detection fails, the app retries automatically. An existing route with an incorrect port needs separate correction.
+
+The setup wizard is experimental. It supports Home Assistant OS with Core 2026.12.x and plain HTTP on internal port 80 or 8123. Use a separate HTTPS connection in a browser. Keep a working backup and an independent way to sign in. Avoid concurrent network changes.
 
 1. Select **Set up access** and **Check only**. Sign in as an administrator. This check does not change settings or restart Home Assistant. Wait for the session revocation result.
 2. If the link works, stop here. Otherwise, within 10 minutes of the error, open **Fix error 400**. Check the address and restart conditions. Only with the owner’s permission, select **Allow setup and restart** and sign in.

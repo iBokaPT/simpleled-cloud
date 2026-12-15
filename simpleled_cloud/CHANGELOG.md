@@ -1,3 +1,9 @@
+# 0.6.5
+
+- Detect the local Home Assistant HTTP port (80 or 8123) for new and recreated connections. Retry if the result is unclear. Existing routes stay unchanged.
+- The proxy setup wizard keeps either supported port. No extra permissions are required.
+- Before updating, check that you have another way to sign in.
+
 # 0.6.4
 
 - Select **Back to Home Assistant** to leave the web UI without disconnecting remote access.

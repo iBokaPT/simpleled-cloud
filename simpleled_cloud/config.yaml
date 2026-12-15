@@ -1,5 +1,5 @@
 name: simpleLED Cloud
-version: "0.6.4"
+version: "0.6.5"
 slug: simpleled_cloud
 description: Pair Home Assistant with simpleLED Cloud using a code. Check connectivity and manage remote access.
 arch:

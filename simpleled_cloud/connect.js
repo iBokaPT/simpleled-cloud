@@ -63,7 +63,7 @@ function plan(snapshot,address){
  delete config.error;
  delete config.error_message;
  const proxies=config.trusted_proxies===undefined?[]:config.trusted_proxies;
- if(config.server_port!==8123)throw new Stop('Automatic setup supports port 8123 only.');
+ if(![80,8123].includes(config.server_port))throw new Stop('Automatic setup supports HTTP ports 80 and 8123 only.');
  if(Object.hasOwn(config,'ssl_peer_certificate_remote')&&config.ssl_peer_certificate_remote!==false)
   throw new Stop('Check client certificate settings in Home Assistant. No changes were made.');
  if(Object.keys(config).some(k=>!fields.has(k)))
