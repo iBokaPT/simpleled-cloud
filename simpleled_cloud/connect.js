@@ -123,7 +123,7 @@ async function finish(params){
  let ws,sent=false;
  try{
   if(!auth.access_token||!auth.refresh_token)throw new Error();
-  el('warning').textContent='Keep this tab open until the check and session revocation finish.';
+  el('warning').textContent='Keep this window open until the check and session revocation finish.';
   ws=new WebSocket('wss://'+location.host+'/api/websocket');
   const hello=await receive(ws);
   if(hello.type!=='auth_required'||!/^2026\.12\.\d+$/.test(hello.ha_version))throw new Stop('Unsupported Home Assistant version.');
@@ -151,7 +151,7 @@ async function start(){
  const params=new URLSearchParams(location.search);
  if(location.search)history.replaceState(null,'',location.pathname);
  if(location.protocol!=='https:'||window.top!==window||!/^\/api\/hassio_ingress\/[^/]+\/connect\.html$/.test(location.pathname))
-  throw new Stop('Open the app through a secure Home Assistant connection in your browser.');
+  throw new Stop('Open simpleLED Cloud from Home Assistant over HTTPS, then select Set up access.');
  if(params.size)return finish(params);
  const initial=await binding('start');
  show('Remote access · '+initial.name,'App address '+initial.address+'/32. Check whether Home Assistant trusts this address.');

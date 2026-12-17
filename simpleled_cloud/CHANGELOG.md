@@ -1,3 +1,9 @@
+# 0.6.6
+
+- Set up access opens in the current Home Assistant window to keep the app session when using Companion.
+- No new permissions. Home Assistant still requires administrator approval for network changes.
+- Before updating, check that you have another way to sign in.
+
 # 0.6.5
 
 - Detect the local Home Assistant HTTP port (80 or 8123) for new and recreated connections. Retry if the result is unclear. Existing routes stay unchanged.

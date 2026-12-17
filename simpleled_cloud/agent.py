@@ -15,7 +15,7 @@ import signal
 import subprocess
 from urllib.parse import urlencode
 
-VERSION = '0.6.5'
+VERSION = '0.6.6'
 HOST = 'api.cloud.simpleled.pt'
 PATH = '/api/v1/agent/heartbeat'
 DATA = Path('/data')
