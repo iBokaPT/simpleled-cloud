@@ -7,6 +7,6 @@
 3. Request a code in the simpleLED Cloud dashboard. With the owner’s permission, enter the code within 10 minutes and select **Connect and allow remote access**.
 4. Approve access in the dashboard if you did not request a link when adding the server.
 
-Supports aarch64 and amd64 with a compatible cloud service. For HTTP error 400, open **Set up access** in the app. The setup wizard is included.
+Supports aarch64 and amd64 with a compatible cloud service. The app checks the local connection automatically. If Home Assistant rejects the proxy, follow the instructions in the app. Keep an independent way to sign in.
 
 [Instructions](simpleled_cloud/DOCS.md) · [Third-party notices](simpleled_cloud/NOTICE.md)

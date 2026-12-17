@@ -9,18 +9,26 @@
 
 Select **Back to Home Assistant** to leave the app without disconnecting. Manage remote access in the web UI. The older configuration option is only used to migrate an existing setting.
 
-## If the link returns HTTP 400
+## Check remote access
 
-With remote access allowed, the app checks the local Home Assistant sign-in service on HTTP ports 80 and 8123. Exactly one must respond with the built-in Home Assistant login provider. If detection fails, the app retries automatically. An existing route with an incorrect port needs separate correction.
+The app checks Home Assistant when you open the web UI with an active connection. The check is read-only. You do not need a helper app or a second administrator sign-in inside simpleLED Cloud.
 
-The setup wizard is experimental. It supports Home Assistant OS with Core 2026.12.x and plain HTTP on internal port 80 or 8123. Open the app through HTTPS, for example via Nabu Casa. Select **Set up access** in the app. The wizard uses the same window. Do not copy the wizard URL to another browser. Keep a working backup and an independent way to sign in. Avoid concurrent network changes.
+- **Home Assistant accepts the connection** means the local check passed. Test the actual link in your dashboard. If it opens, you’re done.
+- **Could not check access** means the result is unclear. Wait for Home Assistant to start and select **Check again**. Do not guess the address or change the port.
+- **Add the app address in Home Assistant** means the local sign-in page responded but Home Assistant rejected a forwarded request (HTTP 400). Follow the steps below only if your link does not work.
 
-1. Select **Check only** to inspect the settings. Sign in as an administrator. This check does not change settings or restart Home Assistant. Wait for the session revocation result.
-2. If the link works, stop here. Otherwise, within 10 minutes of the error, open **Fix error 400**. Check the address and restart conditions. Only with the owner’s permission, select **Allow setup and restart** and sign in.
-3. The wizard checks for a recent matching error and adds only the app address to the trusted proxies. It preserves existing entries and enables client IP forwarding. Both connections will briefly go offline.
-4. After the restart, test both connections. Confirm the changes in Home Assistant within five minutes only if both work. Otherwise wait for rollback. If disconnected, check the result before retrying.
+The app checks internal HTTP ports 80 and 8123. Only one should serve the built-in Home Assistant sign-in provider. Other login providers or an internal HTTPS listener may prevent the check. It cannot change an existing route with an incorrect port.
 
-The browser temporarily has the signed-in administrator’s permissions. Wait until it requests session revocation. If you leave the wizard early or revocation is unconfirmed, remove the simpleled-cloud session in your Home Assistant profile under Security. The app does not receive permanent administrator rights.
+## If Home Assistant rejects the proxy
+
+Use an administrator account on Home Assistant OS with the HTTP server settings available in the UI. Before continuing, get the owner’s approval, make a backup and test another way to sign in, such as Nabu Casa. Keep it available.
+
+1. Select **Copy and open settings**. If copying is blocked, copy the selected address manually and select **Open network settings**. You can also go to **Settings → System → Network → HTTP server**.
+2. Enable **Trust X-Forwarded-For**. Add the copied address ending in `/32` as a separate entry under **Trusted proxies**. Keep the existing addresses, port and other settings. If the entry is already present or the settings are unavailable, stop and check the installation.
+3. Saving these settings restarts Home Assistant. Test both the original connection and the dashboard link. Confirm in Home Assistant within five minutes only if both work. Otherwise allow Home Assistant to roll back.
+4. Reopen this app to repeat the local check. If the local check passes but the link is missing, check the server card in your dashboard. Keep the current pairing.
+
+If you left an older setup wizard before it confirmed session revocation, review the sessions under **Profile → Security** in Home Assistant and remove that wizard’s session.
 
 ## Update or change servers
 

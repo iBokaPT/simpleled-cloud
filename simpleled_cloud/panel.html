@@ -14,24 +14,39 @@ input{font:600 19px monospace;text-align:center;letter-spacing:1px;background:va
 button{cursor:pointer;background:#fc0;color:#171715;font-weight:650}button:disabled{opacity:.6}
 #state{border-top:1px solid var(--line);padding-top:20px;font-weight:600}#state::before{content:"";display:inline-block;width:10px;height:10px;border-radius:100%;background:#ffbf26;margin-right:10px}#state[data-online=true]::before{background:#45bf87}
 #setup{margin:18px 0;border-top:1px solid var(--line);padding-top:8px}
-#store{display:block;text-align:center;padding:12px;background:#ffcd26;color:#151515;font-weight:650;border-radius:10px;text-decoration:none}
-#toggle{background:transparent;color:var(--ink)}
+[hidden]{display:none!important}
+#networkTitle{margin:10px 0 0;font-size:19px}
+#hint,#fallback{margin:6px 0 0}
+#address{letter-spacing:0;user-select:all;-webkit-user-select:all}
+ol{padding-left:22px;margin:12px 0}li+li{margin-top:8px}
+#networkLink{display:block;color:var(--ink);padding:12px;text-align:center}
+#toggle,#retry{background:transparent;color:var(--ink)}
 #setup a:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
 </style></head>
 <body><main><a id="home" href="/" target="_top" referrerpolicy="no-referrer">← Back to Home Assistant</a><header><img src="icon.png" width="48" height="48" alt=""><h1>simpleLED Cloud</h1><small id="version"></small></header>
 <h2 id="name"></h2><div id="state" role="status">…</div>
 <form hidden autocomplete="off"><p id="help"></p><label><span id="label"></span><input type="password" maxlength="32" required spellcheck="false" autocomplete="off" placeholder="XXXX-XXXX-XXXX"></label><button></button></form>
 <p id="seen"></p><p id="access"></p>
-<section hidden id="setup"><p id="hint"></p>
-<a href="connect.html" target="_top" referrerpolicy="no-referrer" id="store"></a></section>
+<section hidden id="setup">
+<h3 id="networkTitle" role="status"></h3>
+<p id="hint"></p>
+<div id="guide" hidden>
+<input id="address" readonly aria-label="IPv4 /32" dir="ltr">
+<ol><li id="forward"></li><li id="add"></li><li id="confirm"></li></ol>
+<button type="button" id="copy"></button>
+<p id="fallback" role="alert" hidden></p>
+<a id="networkLink" hidden href="/config/network" target="_top" referrerpolicy="no-referrer"></a>
+</div>
+<button type="button" id="retry" hidden></button>
+</section>
 <button type="button" id="toggle" hidden></button>
 </main>
 <script>
 const $=s=>document.querySelector(s);
 const messages={
- ru:['Ожидает подключения','Проверяем связь…','На связи','Повторяем подключение…','Проверьте код или получите новый','В кабинете выберите сервер и нажмите «Получить код».','Код подключения','Подключить и разрешить доступ','Последний отклик','Удалённый доступ выключен','Ожидаем разрешение из кабинета','Процесс подключения запущен','Нет связи с приложением'],
- en:['Ready to pair','Checking connection…','Connected','Retrying…','Check your code or request a new one','Select the server in your dashboard and choose Get code.','Pairing code','Connect and allow remote access','Last response','Remote access off','Waiting for dashboard approval','Connection process started','App unreachable'],
- pt:['Pronto para ligar','A verificar…','Ligado','A tentar novamente…','Verifique o código ou peça outro','Selecione o servidor na sua conta e clique em Obter código.','Código de ligação','Ligar e permitir acesso remoto','Última resposta','Acesso remoto desativado','A aguardar autorização na conta','Processo de ligação iniciado','Aplicação indisponível']};
+ ru:['Ожидает подключения','Проверяем связь…','Агент на связи','Повторяем подключение…','Проверьте код или получите новый','В кабинете выберите сервер и нажмите «Получить код».','Код подключения','Подключить и разрешить доступ','Последний отклик','Удалённый доступ выключен','Ждём подключения. Проверьте, что в кабинете запрошена ссылка.','Нет связи с приложением'],
+ en:['Ready to pair','Checking connection…','App connected','Retrying…','Check your code or request a new one','Select the server in your dashboard and choose Get code.','Pairing code','Connect and allow remote access','Last response','Remote access off','Waiting for a connection. Check that you requested a link in the dashboard.','App unreachable'],
+ pt:['Pronto para ligar','A verificar…','Aplicação ligada','A tentar novamente…','Verifique o código ou peça outro','Selecione o servidor na sua conta e clique em Obter código.','Código de ligação','Ligar e permitir acesso remoto','Última resposta','Acesso remoto desativado','A aguardar a ligação. Confirme que pediu o acesso na sua conta.','Aplicação indisponível']};
 // Ingress may be isolated. Only use the language on the host document.
 function hostLanguage(){
  try{
@@ -55,7 +70,7 @@ const accessActions={
 const labels=accessActions[lang]||accessActions.en;
 $('#help').textContent+=' '+labels[2];
 toggle.onclick=async()=>{
- clearTimeout(timer);epoch++;toggle.disabled=true;
+ clearTimeout(timer);epoch++;toggle.disabled=true;resetCheck();
  try{
   const res=await api('access/'+toggle.dataset.action,{method:'POST',headers:{'X-Cloud-Action':'access'}});
   if(!res.ok)throw Error();
@@ -63,31 +78,118 @@ toggle.onclick=async()=>{
  }catch{error();timer=setTimeout(refresh,4000)}
  finally{toggle.disabled=false}
 };
-const guide={
- ru:['Настроить доступ','Если ссылка в кабинете уже открывается, всё готово. При ошибке 400 запустите настройку.'],
- en:['Set up access','If your dashboard link opens, you are done. For error 400, run setup.'],
- pt:['Configurar acesso','Se a ligação já abre, está tudo pronto. Para o erro 400, inicie a configuração.']
+const networkText={
+ ru:{
+  checking:'Проверяем доступ к Home Assistant…',
+  accepted:'Home Assistant принимает соединение',
+  verify:'Проверьте ссылку в личном кабинете. Если она открывается, всё готово.',
+  unknown:'Не удалось проверить доступ',
+  later:'Если ссылка работает, ничего менять не нужно. Иначе дождитесь запуска Home Assistant и повторите проверку.',
+  review:'Настройка прокси',
+  warning:'HA отклонил запрос (400). Если ссылка не работает, проверьте запасной вход и получите согласие владельца.',
+  forward:'В разделе «HTTP-сервер» включите доверие к X-Forwarded-For.',
+  add:'Добавьте адрес в «Доверенные прокси» отдельной строкой. Оставьте прежние адреса и порт.',
+  confirm:'После сохранения HA перезапустится. Подтвердите изменения в течение 5 минут, только если работают прежний вход и новая ссылка.',
+  copy:'Скопировать и открыть настройки',open:'Открыть настройки сети',retry:'Проверить снова',
+  manual:'Скопируйте выделенный адрес вручную и откройте настройки сети ниже.',
+  copied:'Адрес скопирован. Если настройки не открылись, нажмите ссылку ниже.'
+ },
+ en:{
+  checking:'Checking Home Assistant access…',
+  accepted:'Home Assistant accepts the connection',
+  verify:'Test the link in your dashboard. If it opens, you’re done.',
+  unknown:'Could not check access',
+  later:'If the link works, no changes are needed. Otherwise, wait until Home Assistant starts and try again.',
+  review:'Add the app address in Home Assistant',
+  warning:'HA rejected the proxy request (400). If your link fails, continue only with owner approval and another way to sign in.',
+  forward:'Under HTTP server, enable Trust X-Forwarded-For.',
+  add:'Add this address as a separate entry under Trusted proxies. Keep the existing addresses and port.',
+  confirm:'Saving restarts HA. Test your existing sign-in and the new link. Confirm within 5 minutes only if both work.',
+  copy:'Copy and open settings',open:'Open network settings',retry:'Check again',
+  manual:'Copy the selected address manually, then open network settings below.',
+  copied:'Address copied. If settings did not open, use the link below.'
+ },
+ pt:{
+  checking:'A verificar o acesso ao Home Assistant…',
+  accepted:'O Home Assistant aceita a ligação',
+  verify:'Teste a ligação na sua conta. Se abrir, está tudo pronto.',
+  unknown:'Não foi possível verificar o acesso',
+  later:'Se a ligação funciona, não altere nada. Caso contrário, aguarde o arranque do Home Assistant e tente novamente.',
+  review:'Adicione o endereço da aplicação no Home Assistant',
+  warning:'O HA rejeitou o pedido via proxy (400). Se a ligação falhar, avance apenas com autorização do proprietário e outro meio de acesso.',
+  forward:'Em Servidor HTTP, ative a confiança em X-Forwarded-For.',
+  add:'Em Proxies de confiança, adicione este endereço numa entrada separada. Mantenha os endereços e a porta atuais.',
+  confirm:'Ao guardar, o HA reinicia. Teste o acesso anterior e a nova ligação. Confirme no prazo de 5 minutos apenas se ambos funcionarem.',
+  copy:'Copiar e abrir definições',open:'Abrir definições de rede',retry:'Verificar novamente',
+  manual:'Copie o endereço selecionado manualmente e abra as definições de rede abaixo.',
+  copied:'Endereço copiado. Se as definições não abrirem, use a ligação abaixo.'
+ }
 };
-const g=guide[lang]||guide.en;
-$('#store').textContent=g[0];
-$('#hint').textContent=g[1];
-function error(){ toggle.hidden=true; $('#setup').hidden=true; $('#state').textContent=m[12];$('#state').dataset.online='false'; }
+const t=networkText[lang]||networkText.en;
+for(const field of ['forward','add','confirm','copy','retry'])$('#'+field).textContent=t[field];
+$('#networkLink').textContent=t.open;
+let checkId=0,checkedSite=null;
+function resetCheck(){
+ checkId++;checkedSite=null;
+ $('#setup').hidden=true;$('#guide').hidden=true;$('#address').value='';
+ $('#fallback').hidden=true;$('#networkLink').hidden=true;$('#retry').hidden=true;
+}
+async function checkNetwork(name){
+ resetCheck();checkedSite=name;
+ const id=checkId;
+ $('#setup').hidden=false;$('#networkTitle').textContent=t.checking;$('#hint').textContent='';
+ let result='unknown',address='';
+ try{
+  const response=await api('network/check',{method:'POST',headers:{'X-Cloud-Action':'network'},signal:AbortSignal.timeout(10000)});
+  if(!response.ok)throw Error();
+  const data=await response.json();
+  if(data.result==='accepted')result='accepted';
+  if(data.result==='review'&&typeof data.address==='string'&&
+     /^172\.30\.33\.(?:[1-9]\d?|1\d\d|2[0-4]\d|25[0-4])\/32$/.test(data.address)){
+   result='review';address=data.address;
+  }
+ }catch{}
+ if(id!==checkId)return;
+ $('#networkTitle').textContent=t[result];
+ $('#hint').textContent=result==='accepted'?t.verify:result==='review'?t.warning:t.later;
+ $('#address').value=address;$('#guide').hidden=!address;
+ $('#copy').disabled=false;$('#retry').hidden=false;
+}
+$('#retry').onclick=()=>{if(checkedSite!==null)return checkNetwork(checkedSite)};
+$('#copy').onclick=async()=>{
+ const id=checkId,input=$('#address'),value=input.value;
+ if(!value||$('#guide').hidden)return;
+ $('#copy').disabled=true;
+ let copied=false;
+ try{await navigator.clipboard.writeText(value);copied=true}catch{}
+ if(id!==checkId)return;
+ $('#copy').disabled=false;
+ $('#fallback').textContent=copied?t.copied:t.manual;$('#fallback').hidden=false;
+ $('#networkLink').hidden=false;
+ if(copied)$('#networkLink').click();
+ else{input.focus();input.select();input.setSelectionRange(0,value.length)}
+};
+function error(){toggle.hidden=true;resetCheck();$('#state').textContent=m[11];$('#state').dataset.online='false'}
+window.addEventListener('pageshow',event=>{
+ if(event.persisted){clearTimeout(timer);resetCheck();refresh()}
+});
 async function refresh(){
  const id=++epoch;
  try{
   const res=await api('status');if(!res.ok)throw Error();
   const data=await res.json();if(id!==epoch)return;
   $('#version').textContent=data.version;$('#name').textContent=data.name;
-  $('#state').textContent=m[['waiting','checking','paired','retry','denied'].indexOf(data.state)]||m[12];
+  $('#state').textContent=m[['waiting','checking','paired','retry','denied'].indexOf(data.state)]||m[11];
   $('#state').dataset.online=data.state==='paired';
   $('form').hidden=!['waiting','denied'].includes(data.state);
   if($('form').hidden)$('input').value='';
   $('#seen').textContent=data.seen?m[8]+' · '+new Date(data.seen).toLocaleString(document.documentElement.lang):'';
-  $('#setup').hidden=!(data.state==='paired'&&data.allowed&&data.running);
+  if(data.state!=='paired'||!data.allowed||!data.running)resetCheck();
+  else if(checkedSite!==data.name)checkNetwork(data.name);
   toggle.hidden=data.state!=='paired';
   toggle.dataset.action=data.allowed?'off':'on';
   toggle.textContent=labels[data.allowed?1:0];
-  $('#access').textContent=data.state==='paired'?m[data.running?11:data.allowed?10:9]:'';
+  $('#access').textContent=data.state==='paired'&&!data.running?m[data.allowed?10:9]:'';
  }catch{if(id===epoch)error()}
  finally{if(id===epoch)timer=setTimeout(refresh,4000)}
 }

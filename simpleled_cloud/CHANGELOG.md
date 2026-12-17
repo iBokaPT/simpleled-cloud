@@ -1,3 +1,9 @@
+# 0.7.0
+
+- Check the local connection automatically when you open the app. If Home Assistant rejects the proxy, copy the app’s address and open network settings in one step.
+- The separate sign-in wizard has been removed. Only a Home Assistant administrator can save the network changes. Saving restarts Home Assistant.
+- Before updating, test another way to sign in. Existing pairing and remote access choices are preserved.
+
 # 0.6.6
 
 - Set up access opens in the current Home Assistant window to keep the app session when using Companion.

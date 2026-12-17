@@ -15,40 +15,78 @@ import signal
 import subprocess
 from urllib.parse import urlencode
 
-VERSION = '0.6.6'
+VERSION = '0.7.0'
 HOST = 'api.cloud.simpleled.pt'
 PATH = '/api/v1/agent/heartbeat'
 DATA = Path('/data')
 APP_NET = IPv4Network('172.30.33.0/24')
 
 
-def is_home_assistant(port):
+def login_types(response):
+    if response.status != 200 or response.headers.get_content_type() != 'application/json':
+        return []
+    raw = response.read(16385)
+    if len(raw) > 16384:
+        return []
+    providers = json.loads(raw)
+    if isinstance(providers, dict):
+        providers = providers.get('providers')
+    if not isinstance(providers, list) or not all(
+            isinstance(item, dict) and isinstance(item.get('type'), str)
+            and isinstance(item.get('name'), str) for item in providers):
+        return []
+    return [item['type'] for item in providers]
+
+
+def local_login_types(port):
     # Only public HA endpoints on the fixed local service. Never forward credentials.
     connection = HTTPConnection('homeassistant', port, timeout=2)
     try:
         connection.request('GET', '/auth/providers')
         response = connection.getresponse()
-        if response.status != 200 or response.headers.get_content_type() != 'application/json':
-            return False
-        raw = response.read(16385)
-        if len(raw) > 16384:
-            return False
-        providers = json.loads(raw)
-        if isinstance(providers, dict):
-            providers = providers.get('providers')
-        return (isinstance(providers, list) and bool(providers)
-                and all(isinstance(item, dict) and isinstance(item.get('type'), str)
-                        and isinstance(item.get('name'), str) for item in providers)
-                and any(item['type'] == 'homeassistant' for item in providers))
+        return login_types(response)
     except (OSError, HTTPException, ValueError, RecursionError):
-        return False
+        return []
     finally:
         connection.close()
 
 
-def detect_port():
-    matches = [port for port in (8123, 80) if is_home_assistant(port)]
-    return matches[0] if len(matches) == 1 else None
+def detect_port(*, strict=False):
+    results = {port: local_login_types(port) for port in (8123, 80)}
+    matches = [port for port, providers in results.items() if 'homeassistant' in providers]
+    if len(matches) != 1:
+        return None
+    port = matches[0]
+    # Keep heartbeat compatibility, but only guide setups supported by the cloud check.
+    if strict and results[port] != ['homeassistant']:
+        return None
+    return port
+
+
+def network_probe():
+    """Compare public login discovery with a forwarded request from this app."""
+    port = detect_port(strict=True)
+    if not port:
+        return {'result': 'unknown'}
+    connection = HTTPConnection('homeassistant', port, timeout=2)
+    try:
+        connection.connect()
+        address = IPv4Address(connection.sock.getsockname()[0])
+        if address not in APP_NET or address in (APP_NET.network_address, APP_NET.broadcast_address):
+            return {'result': 'unknown'}
+        # Match the cloud check. Never send credentials or follow a redirect.
+        connection.request('GET', '/auth/providers', headers={
+            'X-Forwarded-Proto': 'https', 'X-Forwarded-For': '192.0.2.1'})
+        response = connection.getresponse()
+        if response.status == 400:
+            return {'result': 'review', 'address': f'{address}/32'}
+        if login_types(response) == ['homeassistant']:
+            return {'result': 'accepted'}
+    except (OSError, HTTPException, ValueError, RecursionError):
+        pass
+    finally:
+        connection.close()
+    return {'result': 'unknown'}
 
 
 def send(token, code='', receive=None, info=None, *, unknown=False):
@@ -218,27 +256,36 @@ class Runtime:
         self.code = ''
         self.pending_access = False
         self.logged_address = None
-        self.setup_until = 0
-        self.setup_id = ''
-        self.browser_session = False
+        self.probe_lock = Lock()
+        self.probe_cache = None
         self.info = dict(version=VERSION, state='checking', name='', seen=None,
                          allowed=self.enabled, running=False)
 
-    def setup(self, action=None):
-        # A local generation ID binds preview and confirmation. It grants no HA access.
-        with self.lock:
-            now = time.monotonic()
-            if (action == 'cancel' or not self.enabled or self.info['state'] != 'paired'
-                    or not self.info['running'] or now - self.updated >= 150
-                    or self.connector.child is None or self.connector.child.poll() is not None):
-                self.setup_until = 0
-            elif action == 'browser' or (action == 'start' and now >= self.setup_until):
-                self.browser_session = action == 'browser'
-                self.setup_until = now + 600
-                self.setup_id = secrets.token_hex(16)
-            if now >= self.setup_until or self.browser_session != (action in ('browser', 'verify')):
-                return '', 0
-            return self.setup_id, max(1, int(self.setup_until - now))
+    def _active_child(self):
+        child = self.connector.child
+        if (self.enabled and self.info['state'] == 'paired' and self.info['running']
+                and time.monotonic() - self.updated < 150 and child is not None
+                and child.poll() is None):
+            return child
+        return None
+
+    def network_check(self):
+        # Do not hold the heartbeat lock during network I/O or test on each status poll.
+        with self.probe_lock:
+            with self.lock:
+                child = self._active_child()
+                if child is None:
+                    return None
+                if self.probe_cache:
+                    previous, at, result = self.probe_cache
+                    if previous is child and time.monotonic() - at < 3:
+                        return result
+            result = network_probe()
+            with self.lock:
+                if child is not self._active_child():
+                    return None
+                self.probe_cache = child, time.monotonic(), result
+                return result
 
     def report_address(self, local_ip):
         # Use the local end of the Supervisor ingress socket, never a request header.
@@ -264,7 +311,7 @@ class Runtime:
                 return False
             self._save_access(enabled)
             if not enabled:
-                self.setup_until = 0
+                self.probe_cache = None
                 self.connector.stop()
                 self.info['running'] = False
             self.wake.set()
@@ -315,7 +362,7 @@ class Runtime:
             previous = self.info['state']
             self.info.update(state=state, running=self.connector.child is not None)
             if state != 'paired' or not self.info['running']:
-                self.setup_until = 0
+                self.probe_cache = None
             if state == 'paired':
                 self.info['seen'] = datetime.now(timezone.utc).isoformat()
                 self.info['name'] = names[0] if names else ''
@@ -334,10 +381,6 @@ class Panel(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header('Cache-Control', 'no-store')
         self.send_header('Referrer-Policy', 'no-referrer')
-        if self.path.partition('?')[0] == '/connect.html':
-            self.send_header('Content-Security-Policy', "default-src 'none'; script-src 'self'; "
-                             "style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; "
-                             "base-uri 'none'; form-action 'none'")
         self.send_header('Content-Type', kind)
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('Content-Length', str(len(data)))
@@ -351,23 +394,12 @@ class Panel(BaseHTTPRequestHandler):
         runtime = self.server.runtime
         if self.path == '/health':
             return self.reply(200 if time.monotonic()-runtime.updated < 150 else 503)
-        if self.path == '/setup/check' and IPv4Address(self.client_address[0]) in APP_NET:
-            generation, _ = runtime.setup()
-            if not generation:
-                return self.reply(409)
-            return self.reply(200, generation.encode('ascii'), 'text/plain')
         if not self.trusted():
             return self.reply(403)
-        page = self.path.partition('?')[0]
-        if page in ('/connect.html', '/connect.js'):
-            asset = Path(__file__).with_name(page[1:])
-            kind = 'text/javascript' if page.endswith('.js') else 'text/html'
-            return self.reply(200, asset.read_bytes(), kind + '; charset=utf-8')
         if self.path == '/status':
             runtime.report_address(self.connection.getsockname()[0])
-            _, remaining = runtime.setup()
             with runtime.lock:
-                data = json.dumps(dict(runtime.info, setup_seconds=remaining)).encode()
+                data = json.dumps(dict(runtime.info, running=runtime._active_child() is not None)).encode()
             return self.reply(200, data)
         if self.path in ('/', '/icon.png'):
             file = Path(__file__).with_name('icon.png' if self.path != '/' else 'panel.html')
@@ -375,26 +407,14 @@ class Panel(BaseHTTPRequestHandler):
         self.reply(404)
 
     def do_POST(self):
-        if self.path in ('/connect/start', '/connect/check'):
-            if (not self.trusted() or self.headers.get('X-Cloud-Action') != 'connect'
+        if self.path == '/network/check':
+            if (not self.trusted() or self.headers.get('X-Cloud-Action') != 'network'
                     or 'Transfer-Encoding' in self.headers or self.headers.get('Content-Length', '0') != '0'):
                 return self.reply(403)
-            address = IPv4Address(self.connection.getsockname()[0])
-            if address not in APP_NET or address in (APP_NET.network_address, APP_NET.broadcast_address):
+            result = self.server.runtime.network_check()
+            if result is None:
                 return self.reply(409)
-            runtime = self.server.runtime
-            generation, _ = runtime.setup('browser' if self.path.endswith('/start') else 'verify')
-            if not generation:
-                return self.reply(409)
-            return self.reply(200, json.dumps(dict(address=str(address), generation=generation,
-                                                   name=runtime.info['name'])).encode())
-        if self.path in ('/setup/start', '/setup/cancel'):
-            if (not self.trusted() or self.headers.get('X-Cloud-Action') != 'setup'
-                    or 'Transfer-Encoding' in self.headers or self.headers.get('Content-Length', '0') != '0'):
-                return self.reply(403)
-            action = self.path.rsplit('/', 1)[1]
-            generation, _ = self.server.runtime.setup(action)
-            return self.reply(204 if generation or action == 'cancel' else 409)
+            return self.reply(200, json.dumps(result).encode())
         if self.path in ('/access/on', '/access/off'):
             if (not self.trusted() or self.headers.get('X-Cloud-Action') != 'access'
                     or 'Transfer-Encoding' in self.headers or self.headers.get('Content-Length', '0') != '0'):

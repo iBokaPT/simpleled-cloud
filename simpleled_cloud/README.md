@@ -11,7 +11,7 @@ Connect Home Assistant to your simpleLED Cloud dashboard with a one-time code. C
 
 **Back to Home Assistant** leaves the app running. **Disable remote access** disconnects the remote link.
 
-If your link works, setup is complete. For HTTP error 400, see **Documentation** before changing any settings. You do not need a separate helper app.
+Open the dashboard link. If it works, you’re done. If Home Assistant rejects the connection (400), the app shows the address to add and a **Copy and open settings** button. Check **Documentation** before saving network settings. Saving restarts Home Assistant. Keep an independent way to sign in.
 
 ## Before updating
 
